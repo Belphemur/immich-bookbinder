@@ -8,11 +8,17 @@ Target setup: a NAS or home server running Docker with [Dockge](https://github.c
 2. Replace the editor contents with [`docker/compose.yaml`](../docker/compose.yaml).
 3. Open the **.env** panel and paste [`docker/.env.example`](../docker/.env.example). Fill in:
    - `SECRET_KEY`: run `openssl rand -hex 32` anywhere and paste the result. Back it up together with the data; without it the stored Immich and Lulu credentials cannot be decrypted.
-   - `ADMIN_PASSWORD` (or `ADMIN_PASSWORD_HASH`; see the comments in the example file).
+   - `ADMIN_PASSWORD` (or `ADMIN_PASSWORD_HASH`; see the comments in the example file; every variable is in [configuration.md](configuration.md)).
    - `PUBLIC_URL`: the HTTPS URL you will use from outside, e.g. `https://books.example.com`. Share links are built on it (the Settings page can override it) and Lulu downloads print files from `PUBLIC_URL/public/exports/...`, so ordering requires it. Leave it empty until the tunnel exists; share links then use whatever host you typed in the browser (the Share card warns about this), and the order page lists the missing URL as a blocker.
    - `TZ`.
 4. Check the Immich network name with `docker network ls` on the NAS. If it is not `immich_default`, change `name:` at the bottom of the compose file. Alternatively delete both `networks:` blocks and point the app at `http://<NAS-IP>:2283` later.
-5. **Deploy**. The first pull is a few hundred megabytes (Node, Chromium headless shell and its libraries). The container turns healthy once `/api/health` answers.
+5. Create the data folder for the app's user (uid 1000) before the first start. A folder that Docker creates belongs to root, and the app stops with `EACCES: permission denied`:
+
+   ```sh
+   cd /opt/stacks/immich-bookbinder && mkdir -p data && sudo chown 1000:1000 data
+   ```
+
+6. **Deploy**. The first pull is a few hundred megabytes (Node, Chromium headless shell and its libraries). The container turns healthy once `/api/health` answers.
 
 Dockge keeps the stack in `/opt/stacks/immich-bookbinder/` (or your configured stacks directory), so the bind mount `./data` is `/opt/stacks/immich-bookbinder/data` on the host.
 
@@ -48,13 +54,12 @@ Everything the app owns is in the `/data` volume (`./data` on the host):
 | `data/bookbinder.sqlite` (+ `-wal`, `-shm`) | Books, pages, selections, settings (credentials encrypted with `SECRET_KEY`), order history | yes |
 | `data/exports/<book>/` | Per-render PDFs (proof, print, cover) and page PNG previews (one folder per preview render); served to you, to share links and to Lulu | yes, or regenerate |
 | `data/cache/` | Thumbnails and originals pulled from Immich, resized print images | no; rebuilt on demand |
-| `data/models/` | Downloaded ONNX scoring model | no |
 
 Copy the SQLite file with the container stopped, or use `sqlite3 data/bookbinder.sqlite ".backup backup.sqlite"` while it runs. Keep `SECRET_KEY` (from `.env`) with the backup: the database is useless without it. The Immich API key can always be re-created, so losing `.env` alone is recoverable, just tedious.
 
 ## 5. Updating
 
-Images are published to `ghcr.io/kcb064/immich-bookbinder`. `latest` follows `main`; version tags (`1.2.3`, `1.2`, `1`) follow releases.
+Images are published to `ghcr.io/gymnae/immich-bookbinder`. `latest` follows `main`; version tags (`1.2.3`, `1.2`, `1`) follow releases.
 
 - Dockge: open the stack -> **Update** (pulls and recreates). Database migrations run at startup.
 - Compose: `docker compose pull && docker compose up -d`.
@@ -62,7 +67,7 @@ Images are published to `ghcr.io/kcb064/immich-bookbinder`. `latest` follows `ma
 
 Check the logs after an update with `docker logs -f immich-bookbinder`. Set `LOG_LEVEL=debug` in `.env` when reporting a problem.
 
-## 6. Optional services (M7)
+## 6. Optional services
 
 - **Notifications** (Settings -> Notifications): an ntfy topic URL, a Gotify server + application token, or any webhook URL. The container only needs outbound HTTPS to it. Messages link back through `PUBLIC_URL`.
 - **Claude features** (Settings -> Claude): your own Anthropic API key, stored encrypted with `SECRET_KEY`. Outbound HTTPS to `api.anthropic.com`; see [ai.md](ai.md) for what leaves the server (thumbnails, dates, places; never originals).
@@ -72,5 +77,6 @@ Check the logs after an update with `docker logs -f immich-bookbinder`. Set `LOG
 
 - `mem_limit: 2g` covers one render at a time on a 60-page book. Chromium is started per render and closed afterwards.
 - `ipc: host` and `init: true` are not optional: without them Chromium crashes on large full-bleed pages or leaves zombie processes.
-- The image runs as uid 1000 (`bookbinder`). If Docker creates `./data` for you it may be root-owned; fix with `sudo chown -R 1000:1000 ./data`.
+- The image runs as uid 1000 (`bookbinder`). If the log shows `EACCES` for `/data`, run `sudo chown -R 1000:1000 ./data` and start the stack again.
+- The book and UI fonts are part of the image; rendering needs no internet access.
 - Rendering is CPU-only; no GPU is used or needed.

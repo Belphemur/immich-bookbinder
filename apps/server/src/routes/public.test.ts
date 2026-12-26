@@ -24,7 +24,7 @@ describe('shares and the public viewer', () => {
 
   beforeAll(async () => {
     immich = await startFakeImmich({ photos: 14, originalLongEdge: 1200 });
-    t = await createTestApp({}, { render: { batchSize: 6, webFonts: false } });
+    t = await createTestApp({}, { render: { batchSize: 6 } });
     cookie = await loginCookie(t.app);
     await t.app.inject({ method: 'PUT', url: '/api/settings/immich', headers: { cookie }, payload: { url: immich.url, apiKey: 'test-api-key-1234' } });
     const created = await t.app.inject({

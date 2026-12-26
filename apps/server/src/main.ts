@@ -18,7 +18,7 @@ async function main(): Promise<void> {
   } catch (err) {
     if (err instanceof ConfigError) {
       console.error(err.message);
-      console.error('\nSee apps/server/README.md for the list of environment variables.');
+      console.error('\nSee docs/configuration.md for the list of environment variables.');
       process.exit(1);
     }
     throw err;

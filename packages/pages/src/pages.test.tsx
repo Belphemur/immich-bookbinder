@@ -132,7 +132,7 @@ describe('designer overrides (M6)', () => {
   it('prints the same page markup that the editor draws', () => {
     const { assets } = fixtures(2);
     const page: Page = { id: 'x', index: 0, templateId: 'one-up-full-bleed', custom: true, slots: [{ slotId: 'p1', assetId: 'a0', frame: { x: 0.1, y: 0.1, w: 0.4, h: 0.3 } }] };
-    const doc = renderPrintDocument({ pages: [page], firstPageIndex: 0, format, theme, assets, imageSrc, meta, webFonts: false, folios: false });
+    const doc = renderPrintDocument({ pages: [page], firstPageIndex: 0, format, theme, assets, imageSrc, meta, folios: false });
     const editor = renderToStaticMarkup(<PageView page={page} format={format} theme={theme} assets={assets} imageSrc={imageSrc} meta={meta} />);
     // React hoists image preloads ahead of the markup; the page itself is byte-identical.
     const pageOnly = (html: string) => html.slice(html.indexOf('<div class="bb-page"'), html.indexOf('</div></div></div>') + '</div></div></div>'.length);
@@ -180,11 +180,13 @@ describe('themes and overrides (M7)', () => {
 describe('print document', () => {
   it('emits one sheet per page with the @page size of trim plus bleed', () => {
     const { assets, pages } = fixtures(12);
-    const html = renderPrintDocument({ pages: pages.slice(0, 5), firstPageIndex: 0, format, theme, assets, imageSrc, meta, webFonts: false });
+    const html = renderPrintDocument({ pages: pages.slice(0, 5), firstPageIndex: 0, format, theme, assets, imageSrc, meta });
     expect(html.startsWith('<!doctype html>')).toBe(true);
     expect(html).toContain('@page { size: 8.75in 8.75in; margin: 0; }');
     expect(html.match(/class="bb-sheet"/g)).toHaveLength(5);
-    expect(html).not.toContain('fonts.googleapis.com');
+    expect(html).not.toContain('rel="stylesheet"');
+    const styled = renderPrintDocument({ pages: [], firstPageIndex: 0, format, theme, assets, imageSrc, meta, fontsHref: 'https://render.test/fonts.css' });
+    expect(styled).toContain('<link rel="stylesheet" href="https://render.test/fonts.css">');
     // Title page carries no folio; page index 1 (printed 2) does.
     expect(html).toContain('>2<');
     expect(html).not.toContain('>1<');
@@ -205,7 +207,7 @@ describe('print document', () => {
     expect(plain).not.toContain('bb-qr');
     expect(plain).not.toContain('See this book online');
     // The same page prints identically through the print document.
-    const doc = renderPrintDocument({ pages: [colophon], firstPageIndex: colophon.index, format, theme, assets, imageSrc, meta: withShare, webFonts: false });
+    const doc = renderPrintDocument({ pages: [colophon], firstPageIndex: colophon.index, format, theme, assets, imageSrc, meta: withShare });
     expect(doc).toContain(html);
   });
 
@@ -260,7 +262,7 @@ describe('chapter openers', () => {
     ];
     const m = bookMetaFor({ title: 'T', chapters: [{ id: 'ch1', title: 'Lisbon', startsAtPage: 1 }], pages }, assets.values(), 3);
     expect(m.chapters?.get('ch1')).toEqual({ title: 'Lisbon', subtitle: undefined, photoCount: 3, points: [] });
-    const html = renderPrintDocument({ pages, firstPageIndex: 0, format, theme, assets, imageSrc, meta: m, webFonts: false });
+    const html = renderPrintDocument({ pages, firstPageIndex: 0, format, theme, assets, imageSrc, meta: m });
     expect(html).toContain('>4<');
     expect(html).not.toContain('>2<');
     expect(html).not.toContain('>3<');
@@ -354,7 +356,7 @@ describe('cover', () => {
 
   it('makes a cover-only print document whose @page is the cover size', () => {
     const { assets } = fixtures(2);
-    const html = renderPrintDocument({ pages: [], firstPageIndex: 0, cover: { cover, geometry: g }, format, theme, assets, imageSrc, meta, webFonts: false });
+    const html = renderPrintDocument({ pages: [], firstPageIndex: 0, cover: { cover, geometry: g }, format, theme, assets, imageSrc, meta });
     expect(html).toContain(`@page { size: ${g.widthIn}in ${g.heightIn}in; margin: 0; }`);
     expect(html.match(/class="bb-sheet bb-sheet--cover"/g)).toHaveLength(1);
     expect(html).not.toContain('class="bb-sheet"');

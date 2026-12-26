@@ -13,7 +13,7 @@ describe('render retention', () => {
   let bookId: string;
 
   beforeAll(async () => {
-    t = await createTestApp({}, { render: { webFonts: false } });
+    t = await createTestApp();
     cookie = await loginCookie(t.app);
     const created = await t.app.inject({
       method: 'POST',

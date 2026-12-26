@@ -1,110 +1,61 @@
 # immich-bookbinder
 
-Turn an [Immich](https://immich.app) library into printed photo books. immich-bookbinder runs next to your Immich server, picks the photos worth printing, lays them out on real page templates, renders print-ready PDFs with Chromium, publishes a web viewer you can share, and orders hardcover copies through the Lulu Print API. One container, one language (TypeScript), no cloud services except the printer you choose.
+**Turn your [Immich](https://immich.app) library into a printed photo book.** Pick an album or a trip, and immich-bookbinder chooses the best photos, lays them out as a real book and gives you PDFs ready to print. It runs in one container next to your Immich server.
 
-> **Status: usable (M7 done).** You can connect Immich; start a book from an album, a detected trip (dates plus places), chosen people, a saved pet or a smart search; have every photo scored and de-duplicated; review why each one is in or out (and overrule it), with chapters by place and a per-person filter; get a chronological automatic layout with chapter opener spreads, face-aware crops and a wrap-around cover; tweak it in the editor (swap, remove, reorder, captions, chapter titles, templates) or design any page and the cover by hand (drag, resize and rotate photos, adjust each photo's crop by moving and zooming the picture inside its box, add text boxes, snap to trim, safety and other slots, nudge with the keyboard, undo/redo) while the automatic layout keeps its hands off those pages; check print readiness (page count, resolution, safety, cover, spine); download proof, 300 ppi print and cover PDFs (the cover sized by Lulu's own dimensions when connected); share the book through a public link (optional expiry, password and PDF download) that shows it as spreads without exposing Immich; and order hardcover copies from Lulu (several books in one parcel if you like): the app publishes the PDFs for Lulu to fetch, runs Lulu's file validation, quotes the live price with shipping options, creates the print job (sandbox or production) and follows it to shipped with tracking links, by polling or through Lulu's webhook, while payment stays on lulu.com. Every book ends on a colophon page with a QR code to its share link; chapter openers can carry an offline map of the chapter's photos; three themes with per-book paper, caption and frame tweaks; ntfy, Gotify or webhook notifications when renders finish, orders move or a selection fails; and, if you bring an Anthropic API key, Claude writes captions, chapter titles and a foreword and picks the best frame of each burst from thumbnails only (see [docs/ai.md](docs/ai.md)).
+It is for people who host their own photos and want a book on the shelf without sorting thousands of pictures by hand, or uploading them all to a photo service.
 
-## What it does
+**Status:** ready to use. The interface is in English; German is next on the [roadmap](docs/roadmap.md).
 
-- **Sources.** Start a book from an album; from a trip (the wizard scans your geotagged timeline for runs of days away from home and suggests them, or you set the dates and places yourself); from people (every photo showing any of the chosen named faces); from a pet (a smart search plus example photos saved under People & pets); or from a free-text CLIP smart search.
-- **Scoring and de-duplication.** Every candidate is scored for sharpness, exposure, people and a simple aesthetic proxy; bursts and near-duplicates collapse to the best frame using Immich's duplicate groups and a perceptual hash; the picker spreads the book across days and gives every chapter a highlight budget, so a 3,600-photo trip still fits the page target. Every in/out decision is explained on the review page and reversible with one click. Details in [docs/selection.md](docs/selection.md).
-- **Chapters and layout.** Places from Immich's reverse geocoding (city, then region, then a GPS cluster, then country) become chapters; each opens on a spread with a full-bleed hero and a title page carrying the place and dates. Chronological pagination fills the rest from a template library in the warm editorial style: off-white paper, serif titles, big place-and-date typography, magazine grids. Face boxes from Immich set each photo's focal point so nobody is cropped out. Swap, caption, retitle and reorder afterwards.
-- **Print-ready PDFs.** Chromium's print engine produces interior and cover PDFs with bleed, gutter safety, embedded fonts and 300 ppi images, for every CEWE FOTOBUCH (46 products: seven sizes, hard or soft cover, digital print or photo paper; the default is CEWE Quadratisch Hardcover) as PDF 1.3 with CEWE's bleed and spine table, ready for CEWE's PDF upload; for Lulu format presets (8.5 in square, letter, A4, 9x7 and 7.5 in square); or as a borderless home print. Details in [docs/print-specs.md](docs/print-specs.md).
-- **Shareable web viewer.** A tokenised public link shows the finished book as spreads, with optional expiry, password and PDF download. Immich itself is never exposed.
-- **Ordering.** For CEWE, the book page names the product and links the two PDFs to upload on cewe.de. Quote, validate and place a hardcover order with Lulu from inside the app, one or several books per parcel; payment stays on lulu.com. Lulu's status webhook keeps orders current, and print jobs placed elsewhere can be imported.
-- **Optional extras.** A colophon with a QR code to the share link, offline chapter maps, a third theme with per-book paper/caption/frame overrides, ntfy/Gotify/webhook notifications, and Claude-written captions, chapter titles, forewords and best-of-burst picks with your own API key (thumbnails only, every job priced; [docs/ai.md](docs/ai.md)).
+## From library to book
 
-## Quick start (Dockge)
+1. **Connect** your Immich server with an API key. The app only reads: it never changes anything in Immich.
+2. **Choose** where the photos come from: an album, a trip, people, a pet or a search such as "sunset at the beach".
+3. **Review** the selection. Every photo says why it is in or out, and one click changes it.
+4. **Edit** the pages. The book is already laid out with chapters, captions and a cover; change as much or as little as you like.
+5. **Print or share**: download the PDFs, order a copy, or send friends a link.
 
-Requirements: Docker with Compose, an Immich server (3.2 or later; the client is generated against 4.0.1), and a way to reach the app from a browser. Ordering from Lulu additionally needs the app reachable from the internet over HTTPS (for example through a Cloudflare Tunnel) so Lulu can download the PDFs.
+## What it can do
 
-1. In Dockge, create a new stack called `immich-bookbinder` and paste [`docker/compose.yaml`](docker/compose.yaml).
-2. In the stack's `.env` panel, paste [`docker/.env.example`](docker/.env.example). Set `SECRET_KEY` (`openssl rand -hex 32`), `ADMIN_PASSWORD`, `PUBLIC_URL` and `TZ`.
-3. Make sure the container can reach Immich. The compose file joins the external network `immich_default`; check yours with `docker network ls` and edit the `name:` if it differs, or delete the `networks:` blocks and use the NAS IP instead.
-4. Deploy, then open `http://<nas>:3080` and log in with the admin password.
-5. In Immich, create an API key (Account Settings -> API Keys -> New API Key) with the permissions listed in [docs/immich-setup.md](docs/immich-setup.md).
-6. In the app's Settings, enter the Immich URL (`http://immich_server:2283` when sharing the network) and the key, then press **Test connection**. It reports the server version, your user, library counts and a per-permission check.
+- **Finds trips for you.** It spots your days away from home from dates and places, and suggests them as books.
+- **Picks the good ones.** Blurred shots and near-duplicates drop out, and the choice is spread across days and places, so 3,600 holiday photos still fit in one book. [How photos are picked](docs/selection.md)
+- **Lays out a real book.** Chapters by place, opening spreads, optional maps, and crops that keep faces in the picture. Choose from three themes.
+- **Lets you take over.** Swap, crop, move and rotate photos, add text, and design any page or the cover by hand, with undo.
+- **Makes PDFs that print shops accept.** All 46 CEWE FOTOBUCH products, Lulu hardcovers, or your own printer. Fonts are embedded, photos are sized for 300 ppi, and a check warns you before you order. [Print details](docs/print-specs.md)
+- **Helps you order.** For CEWE, it names the product and gives you the two PDFs to upload. Lulu orders are quoted, placed and tracked in the app; you pay on lulu.com.
+- **Shares safely.** A private link shows the book in the browser, with an optional password and expiry date. Your Immich server stays hidden.
+- **Works without cloud services.** Lulu, notifications and [captions written by Claude](docs/ai.md) are optional and off until you set them up.
 
-Full instructions, Cloudflare Tunnel and Access notes, backups and updates: [docs/deploy-dockge.md](docs/deploy-dockge.md).
+## Quick start
 
-## Roadmap
+You need Docker with Compose and Immich 3.2 or later.
 
-| Milestone | Scope | Status |
-|---|---|---|
-| D0 design | App UI and book template canvases; decisions in `docs/design.md` | done |
-| M0 scaffold | pnpm workspace, Fastify + Vite, SQLite via drizzle, admin login, Immich connection test, Dockerfile, compose, CI, first GHCR image | done |
-| M1 album to PDF | Album source, chronological auto-pagination on the template library, page editor (swap, remove, reorder, template, caption, undo), Chromium proof and print PDFs | done |
-| M2 selection engine | Scoring (sharpness, exposure, aesthetic proxy, people), near-duplicate collapse, diversity picking, explainable in/out review page, alternates, weight presets | done |
-| M3 trips, places, people | Chapters from Immich place metadata (city/region/country) with geo clustering as fallback, trip suggestions from date + place gaps, per-chapter highlight budgets so a 3,600-photo trip still fits the page target, chapter openers (place, dates), person filters, face-aware crops | done |
-| M4 print-ready + viewer | Vendor presets, bleed/trim/spine, cover PDF, 300 ppi checks, public token viewer ([spec](docs/milestones/M4.md)) | done |
-| M5 Lulu ordering | Sandbox flow end to end, cost quote, public PDF URLs, order tracking ([spec](docs/milestones/M5.md)) | done |
-| M6 designer | Free-form slots, text boxes, snapping, undo/redo, keyboard navigation, cover designer ([spec](docs/milestones/M6.md)) | done |
-| M7 optional AI + polish | Claude captions/titles/best-of-burst (opt-in, bring your own key, thumbnails only), pet as smart query, themes, map pages, QR colophon, notifications, plus the items earlier milestones deferred: tray drag-and-drop, multi-selection, rotation snapping, cover safety check, Lulu webhooks, order import, several books per order, auto preview on share ([spec](docs/milestones/M7.md)) | done |
-| F1 CEWE (fork) | Every CEWE FOTOBUCH as a format from CEWE's template generator data: metric sizes, 26 + 4n pages, spine-side bleed cut, cover from the spine table, PDF 1.3 with transparency flattened, upload card; captioned-only selection rule | done |
-| F2 German | German interface and printed pages (dates, quotes, hyphenation); more selection filters (whole library, Immich likes) | next |
+1. Create a folder for the app and, inside it, a data folder that the app may write to:
 
-## Design
+   ```sh
+   mkdir -p immich-bookbinder/data && cd immich-bookbinder
+   sudo chown 1000:1000 data
+   ```
 
-The two Claude Design canvases are the visual spec; decisions and page geometry are recorded in [docs/design.md](docs/design.md).
+2. Save [`docker/compose.yaml`](docker/compose.yaml) there, and [`docker/.env.example`](docker/.env.example) as `.env`.
+3. In `.env`, set `SECRET_KEY` (create one with `openssl rand -hex 32`), `ADMIN_PASSWORD` and your time zone `TZ`.
+4. The compose file joins Immich's Docker network, `immich_default`. If yours has another name in `docker network ls`, change it at the end of the file.
+5. Run `docker compose up -d`, open `http://<your-server>:3080` and log in with the admin password.
+6. In **Settings**, enter the Immich address (`http://immich_server:2283` on the shared network) and an [API key](docs/immich-setup.md), then press **Test connection**.
 
-- App UI (dashboard, new-book wizard, selection review, editor, viewer, order flow): https://claude.ai/code/artifact/e8dfd26e-db6d-4e3f-909b-e51dc6739dc3
-- Book templates at real trim size (cover spread, chapter opener, interior templates, both styles): https://claude.ai/code/artifact/7847f459-736f-45be-a2b4-55e1cc246f44
+Now choose **New book**. To order from Lulu or share outside your home, the app also needs a public HTTPS address: see the [deployment guide](docs/deploy-dockge.md), which also covers Dockge, backups and updates.
 
-Print geometry and PDF rules: [docs/print-specs.md](docs/print-specs.md). How photos are scored, de-duplicated and picked: [docs/selection.md](docs/selection.md). Lulu account and SKU notes: [docs/lulu-setup.md](docs/lulu-setup.md).
+## Guides
 
-## Development
-
-Node 22 or newer. pnpm is pinned in `package.json` and provided by corepack, so `corepack pnpm` works without installing pnpm.
-
-```sh
-corepack enable
-pnpm install
-pnpm generate:immich     # Immich client types from specs/immich-openapi.json (gitignored output)
-pnpm dev                 # Fastify on :3080 and Vite dev server in parallel
-pnpm check                # lint, typecheck, test, build: the same gate CI runs
-```
-
-Root scripts call `corepack pnpm` internally, so they also work where `pnpm` itself is not on PATH. Milestone specs for the remaining roadmap rows live in [docs/milestones/](docs/milestones/README.md).
-
-Layout: `apps/server` (Fastify, drizzle/SQLite, render queue, Immich and Lulu clients, Playwright renderer), `apps/web` (React + Vite: admin UI and editor), `packages/shared` (zod schemas and API DTOs), `packages/layout` (templates, pagination, crop math), `packages/pages` (React page components shared by the editor and the PDF renderer), `packages/scoring` (photo scoring and de-duplication), `docker/`, `docs/`, `specs/` (vendored OpenAPI specs).
-
-Rendering needs Playwright's Chromium headless shell. The Docker image installs it; for local development run it once:
-
-```sh
-corepack pnpm --filter @bookbinder/server exec playwright install chromium-headless-shell
-```
-
-No Immich at hand? A small stand-in with generated photos serves everything the app calls:
-
-```sh
-corepack pnpm --filter @bookbinder/server exec tsx src/test/fake-immich.ts --port 2283 --photos 80 --home 40
-```
-
-The same goes for Lulu (`src/test/fake-lulu.ts`, then `LULU_BASE_URL`) and Claude (`src/test/fake-claude.ts`, then `AI_BASE_URL`).
-
-Then point Settings at `http://127.0.0.1:2283` with any API key of ten or more characters. The stand-in holds a May 2026 trip through four Portuguese towns (in albums, most photos geotagged) plus `--home` photos at home and a weekend away, so trip detection, chapters and people all have something to find.
-
-Server environment variables (all read at startup):
-
-| Variable | Purpose |
+| For using it | For working on it |
 |---|---|
-| `PORT`, `HOST` | Listen address (image default `3080`, `0.0.0.0`) |
-| `DATA_DIR` | SQLite, caches, renders, exports (image default `/data`) |
-| `SECRET_KEY` | Encrypts stored credentials and signs sessions; `openssl rand -hex 32` |
-| `ADMIN_PASSWORD` or `ADMIN_PASSWORD_HASH` | Admin login; plain text or argon2 PHC string |
-| `PUBLIC_URL` | External HTTPS base URL for share links, the colophon QR code, notification links, Lulu PDF downloads and Lulu's webhook |
-| `TRUST_CF_ACCESS` | `true` to accept Cloudflare Access identity headers as admin login |
-| `TRUST_PROXY` | Whose `X-Forwarded-For` to believe for per-IP rate limits: `true` (default), `false`, or proxy IPs/CIDRs |
-| `LOG_LEVEL` | pino level, default `info` |
-| `WEB_DIST` | Built web UI directory (image default `/app/web`) |
-| `LULU_BASE_URL`, `AI_BASE_URL` | Development only: point the Lulu client / the Anthropic SDK at the fakes in `apps/server/src/test/` |
+| [Deployment, backups, updates](docs/deploy-dockge.md) | [Development setup](docs/development.md) |
+| [Immich API key](docs/immich-setup.md) | [Contributing](CONTRIBUTING.md) |
+| [All settings in `.env`](docs/configuration.md) | [Roadmap](docs/roadmap.md) |
+| [Ordering from Lulu](docs/lulu-setup.md) | [Design decisions](docs/design.md) |
+| [Claude features and privacy](docs/ai.md) | [Security policy](SECURITY.md) |
 
-Build the image locally with `docker build -f docker/Dockerfile -t immich-bookbinder .`.
+## Credits and licence
 
-## Why not fork immich-book
+This is a fork of [kcb064/immich-bookbinder](https://github.com/kcb064/immich-bookbinder), which built the app; the fork adds the CEWE formats. The idea was proven by [ch1bo/immich-book](https://github.com/ch1bo/immich-book) ([why this is a separate project](docs/development.md#why-not-build-on-immich-book)).
 
-[ch1bo/immich-book](https://github.com/ch1bo/immich-book) proved the idea (album -> justified layout -> react-pdf) and deserves credit for it. This project needs things that do not fit that codebase: automatic selection and scoring, date/place/people sources, Chromium-based print rendering with bleed and embedded fonts, a shared viewer, ordering, and a container. Its use of Immich's own `@immich/justified-layout-wasm` is carried over for the contact-sheet template.
-
-## License
-
-AGPL-3.0-only. See [LICENSE](LICENSE). Contributions are welcome under the same terms; see [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+Licensed under [AGPL-3.0-only](LICENSE). The bundled fonts are under the [SIL Open Font License](packages/pages/fonts/README.md).

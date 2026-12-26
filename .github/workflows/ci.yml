@@ -69,21 +69,44 @@ jobs:
         run: pnpm -r build
 
   docker:
-    name: docker build (amd64, no push)
+    name: docker build and smoke test (amd64, no push)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - uses: docker/setup-buildx-action@v4
 
-      # Proves docker/Dockerfile builds from a clean context. Nothing is pushed or
-      # loaded; layers land in the GitHub Actions cache so release.yml reuses them.
+      # Proves docker/Dockerfile builds from a clean context. Nothing is pushed; layers land in the GitHub Actions cache so release.yml reuses them.
       - uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/Dockerfile
           platforms: linux/amd64
           push: false
-          load: false
+          load: true
+          tags: immich-bookbinder:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install the smoke test's dependencies
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+
+      # From login to print PDFs against a fake Immich, in the image just built. The host network
+      # lets the container reach the fake, which listens on 127.0.0.1.
+      - name: Make a book with the image
+        run: |
+          docker run -d --name bookbinder --init --ipc host --network host \
+            -e SECRET_KEY="$(openssl rand -hex 32)" -e ADMIN_PASSWORD=smoke-test immich-bookbinder:ci
+          pnpm --filter @bookbinder/server exec tsx src/test/smoke-image.ts --url http://127.0.0.1:3080 --password smoke-test
+
+      - name: Container log
+        if: failure()
+        run: docker logs bookbinder

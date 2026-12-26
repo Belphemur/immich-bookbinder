@@ -8,8 +8,8 @@ actually work on this machine, where the seams are, and which mistakes have alre
 Self-hosted TypeScript app that turns an Immich library into printed photo books: pick photos,
 lay them out on templates, render print PDFs with Chromium, share a viewer, order from Lulu.
 Product decisions are settled (see `docs/design.md`, `docs/print-specs.md`, `docs/selection.md`);
-do not re-open them. The roadmap is in `README.md`; each remaining milestone has a spec in
-`docs/milestones/`. **Start every milestone by reading `docs/milestones/README.md` and the
+do not re-open them. The roadmap is in `docs/roadmap.md`; an open milestone has its spec in
+`docs/milestones/` (finished specs are in the git history). **Start every milestone by reading `docs/milestones/README.md` and the
 milestone's own file.**
 
 ## Commands (Linux)
@@ -21,7 +21,7 @@ milestone's own file.**
 ```sh
 corepack pnpm install                       # pnpm 12; native builds are decided in pnpm-workspace.yaml
 corepack pnpm check                         # lint + typecheck + test + build: the gate before any commit
-corepack pnpm lint                          # eslint only (prettier is NOT part of the gate, see below)
+corepack pnpm lint                          # eslint only (there is no formatter, see below)
 corepack pnpm -r typecheck
 corepack pnpm test                          # vitest, all workspaces (~25 s; Chromium tests skip if no browser)
 corepack pnpm --filter @bookbinder/web build
@@ -35,6 +35,8 @@ corepack pnpm --filter @bookbinder/server exec tsx src/test/fake-claude.ts --por
 
 Root scripts call `corepack pnpm` internally so they work without pnpm on PATH.
 `corepack pnpm check` must be green before every commit; CI runs the same four steps plus a Docker build.
+
+The image is checked end to end by `apps/server/src/test/smoke-image.ts` (CI runs it; see `docs/development.md`).
 
 ## Running the app locally
 
@@ -84,6 +86,9 @@ Root scripts call `corepack pnpm` internally so they work without pnpm on PATH.
   not add an HTTP print route.
 - **Chapters are deterministic.** `planChapters` in `packages/shared/src/chapters.ts` is computed
   identically by the picker, the server layout and the review page. Keep it pure.
+- **Fonts are bundled** in `packages/pages/fonts` (WOFF2, `fonts.css`, licences). The web app imports
+  `@bookbinder/pages/fonts.css`; tsup copies the folder to `dist/fonts` and the renderer serves it. The
+  renderer aborts every other request, so never link anything remote from a page.
 - **Folio rule** lives in one place: `NO_FOLIO_TEMPLATE_IDS` in `packages/layout/src/paginate.ts`.
 - **Last page is the colophon** (M7): `paginate` appends it, `mergeCustomPages` and the editor keep it
   last, `isBodyPage` excludes it. Its QR code needs `BookMeta.shareUrl` (renders: `RenderService.deps.shareUrl`;
@@ -96,8 +101,7 @@ Root scripts call `corepack pnpm` internally so they work without pnpm on PATH.
   go through `pageSlots(page)` / `effectiveSlots(templateId, slots)` so hand-placed frames and
   ad-hoc boxes (M6) count. Edits that rebuild a `SlotContent` must keep `frame`, `role` and `style`
   (use `omitKeys` in `apps/web/src/lib/designer.ts`, never re-create the object from scratch).
-- **Formatting.** The repo is not prettier-clean and never will be mass-formatted. Do not run
-  `pnpm format`. Match the surrounding style (single quotes, semicolons, 110 columns) by hand.
+- **Formatting.** There is no formatter and the repo is never mass-formatted. Match the surrounding style (single quotes, semicolons, 110 columns) by hand.
 - **Dependencies.** Few, and native ones must ship linux/amd64 + arm64 prebuilds (Docker installs
   without a compiler). `better-sqlite3` and `playwright` stay `false` in `allowBuilds`. Playwright is
   pinned to 1.66.1 and `PLAYWRIGHT_VERSION` in `docker/Dockerfile` must match.
@@ -105,7 +109,8 @@ Root scripts call `corepack pnpm` internally so they work without pnpm on PATH.
   `/** @jsxRuntime automatic */ /** @jsxImportSource react */` (see `packages/pages`). Any new
   server-side TSX needs those pragmas.
 - **Docs are part of the feature.** A milestone updates the relevant `docs/*.md`, the README
-  status line and roadmap row, and `docker/.env.example` / `deploy-dockge.md` if configuration changed.
+  (short, for people who want a book; no technical detail), the row in `docs/roadmap.md`, and
+  `docs/configuration.md` / `docker/.env.example` / `deploy-dockge.md` if configuration changed.
 - **Commits.** One commit per milestone on `main`, subject `Mn <name>: <what landed>`, body listing
   the judgement calls; see `git log` for the pattern. Commit only when asked.
 
@@ -129,7 +134,7 @@ Root scripts call `corepack pnpm` internally so they work without pnpm on PATH.
 | Pets, maps, QR (M7) | `packages/layout/src/{qr,map}.ts`; `pet` source in `gather.ts`; `pets` setting; `PageView` draws `qr`/`map` slots from `BookMeta` | `chapterMetaFor(book, assets)` carries the map points; `rules.chapterMaps` switches maps on |
 | Lulu (M5) | `apps/server/src/lulu/`, `routes/lulu.ts`, `drizzle/0004_*`, `drizzle/0006_*` (line items, imported) | `client.ts` (OAuth token cache, zod-narrowed responses, types generated from `specs/lulu-openapi.yml` into `lulu/generated/`), `exports.ts` (`/public/exports/:token.pdf`, MD5), `orders.ts` (`OrderService`: prepare in background -> quoted, submit, refresh, cancel, 10-min ticker; M7: `extraBooks` line items, `listRemote`/`importJob`, `applyWebhook`), `reachability.ts`; webhook receiver `/public/lulu/webhook` in `routes/public.ts` (HMAC over the raw body); cover renders call `/cover-dimensions/` through `RenderService.coverDimensions`; web: `pages/Order.tsx`, `components/OrderCard.tsx` |
 | Pages | `packages/pages/src/` | `PageView`, `print.tsx`, `meta.ts` (`bookMetaFor`), `spreads.ts` |
-| Templates | `packages/layout/src/templates.ts` | page templates + unused spread/cover templates (`cover-editorial`, `map`, `panorama-spread`) |
+| Templates | `packages/layout/src/templates.ts` | page templates + `cover-editorial` for the cover; the `spread` ones are not offered in the app |
 | Formats | `packages/shared/src/format.ts` | `FORMAT_PRESETS`, `LuluProduct`, `luluPodPackageId` |
 | Web | `apps/web/src/pages/*.tsx` | Router in `App.tsx`; `Shell` = sidebar + `RequireAuth`; editor logic is pure in `lib/editor.ts`; `Viewer.tsx` (`/s/:token`) uses plain `fetch`, never `lib/api.ts` (its 401 handler redirects to login); book-page cards live in `components/{Preflight,Share,CoverCard}.tsx` |
 | Specs | `specs/` | Vendored Immich 4.0.1 OpenAPI (types generated, gitignored) and Lulu OpenAPI |

@@ -4,8 +4,9 @@ import { pagePx } from '@bookbinder/layout';
 import { bookMetaFor, type ImageSrc } from '@bookbinder/pages';
 import { renderPrintDocument } from '@bookbinder/pages/print';
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PDFDocument } from 'pdf-lib';
 import sharp from 'sharp';
 import { chromium, type Browser, type BrowserContext, type Page as BrowserPage } from 'playwright';
@@ -15,13 +16,17 @@ import { asPdf13, dropPageGroup, interiorBoxes, pageTransparency, setPageBoxes }
 /** Fake origin the print HTML references for photos; Playwright intercepts it and serves sharp output. */
 export const RENDER_ORIGIN = 'https://render.bookbinder.local';
 
+/** The bundled fonts: copied next to the built main.js (tsup.config.ts), read from the package when running from source. */
+const here = dirname(fileURLToPath(import.meta.url));
+const FONTS_DIR = [resolve(here, 'fonts'), resolve(here, '../../../../packages/pages/fonts')].find((d) => existsSync(join(d, 'fonts.css')));
+
 /** Longest edge of a preview PNG, in pixels. */
 export const PREVIEW_LONG_EDGE_PX = 1600;
 
-/** Start of the warning a render gets when its theme's web fonts did not load (system fonts were used instead). */
-export const FONTS_WARNING_PREFIX = 'Web fonts could not be loaded';
+/** Start of the warning a render gets when its theme fonts did not load (system fonts were used instead). */
+export const FONTS_WARNING_PREFIX = 'Book fonts could not be loaded';
 
-/** First family of each CSS font stack the theme uses, without quotes: what the print document needs from Google Fonts. */
+/** First family of each CSS font stack the theme uses, without quotes: what the print document needs from `packages/pages/fonts`. */
 export function themeFontFamilies(theme: Pick<Theme, 'displayFont' | 'bodyFont'>): string[] {
   const first = (stack: string) => stack.split(',')[0]!.trim().replace(/^["']|["']$/g, '');
   return [...new Set([first(theme.displayFont), first(theme.bodyFont)])].filter(Boolean);
@@ -38,8 +43,6 @@ export interface RenderInput {
   cover?: { cover: BookCover; geometry: CoverGeometry } | undefined;
   /** Pages per Chromium document; bounds memory (default 12). */
   batchSize?: number;
-  /** Load web fonts from Google Fonts (default true; tests turn it off). */
-  webFonts?: boolean;
   /** Public share link for the colophon's QR code (M7); absent = no QR. */
   shareUrl?: string | undefined;
   onProgress?: (pagesDone: number, pagesTotal: number) => void;
@@ -132,8 +135,17 @@ export class ChromiumRenderer {
     const warned = new Set<string>();
     const browser = await this.launch();
     const context = await browser.newContext({ javaScriptEnabled: true, deviceScaleFactor });
+    // Everything a page needs comes from this process: nothing may leave for the network.
+    await context.route('**/*', (route) => route.abort());
     await context.route(`${RENDER_ORIGIN}/**`, async (route) => {
       const url = new URL(route.request().url());
+      const font = /^\/fonts\/([\w-]+\.(css|woff2))$/.exec(url.pathname);
+      if (font) {
+        const body = FONTS_DIR ? await readFile(join(FONTS_DIR, font[1]!)).catch(() => undefined) : undefined;
+        if (!body) return route.fulfill({ status: 404, body: 'unknown font' });
+        // The print document has no origin of its own, and browsers fetch fonts with CORS.
+        return route.fulfill({ status: 200, contentType: font[2] === 'css' ? 'text/css' : 'font/woff2', headers: { 'access-control-allow-origin': '*' }, body });
+      }
       const m = /^\/img\/([^/]+)$/.exec(url.pathname);
       const asset = m ? assets.get(decodeURIComponent(m[1]!)) : undefined;
       if (!asset) return route.fulfill({ status: 404, body: 'unknown asset' });
@@ -157,8 +169,8 @@ export class ChromiumRenderer {
 
   /**
    * Loads one print document and waits for fonts and every image before handing the page back.
-   * `fontFamilies` are the faces the theme needs from the web; when none of a family's faces loaded
-   * (no network to Google Fonts, a blocked host) one warning names them: the PDF fell back to system fonts.
+   * `fontFamilies` are the faces the theme needs; when none of a family's faces loaded
+   * (files missing from the install) one warning names them: the PDF fell back to system fonts.
    */
   private async loadDocument(context: BrowserContext, html: string, fontFamilies: readonly string[], warnings: string[]): Promise<BrowserPage> {
     const page = await context.newPage();
@@ -183,7 +195,7 @@ export class ChromiumRenderer {
         const faces = Array.from(document.fonts);
         return families.filter((f) => !faces.some((face) => face.family.replace(/^["']|["']$/g, '') === f && face.status === 'loaded'));
       }, fontFamilies);
-      if (missing.length > 0) warnings.push(`${FONTS_WARNING_PREFIX} (${missing.join(', ')}); the PDF uses fallback fonts. Check the server's access to fonts.googleapis.com.`);
+      if (missing.length > 0) warnings.push(`${FONTS_WARNING_PREFIX} (${missing.join(', ')}); the PDF uses fallback fonts. The installation is incomplete: reinstall or update the app.`);
     }
     await page.evaluate(() =>
       Promise.all(
@@ -208,7 +220,7 @@ export class ChromiumRenderer {
       assets,
       imageSrc: imageSrcFor(kind),
       meta,
-      webFonts: input.webFonts ?? true,
+      fontsHref: `${RENDER_ORIGIN}/fonts/fonts.css`,
     });
   }
 
@@ -220,7 +232,7 @@ export class ChromiumRenderer {
     if (isCover && !input.cover) throw new Error('A cover render needs the book cover and its geometry');
     const pages = isCover ? [] : [...book.pages].sort((a, b) => a.index - b.index);
     const warnings: string[] = [];
-    const fontFamilies = input.webFonts === false ? [] : themeFontFamilies(input.theme);
+    const fontFamilies = themeFontFamilies(input.theme);
     const total = isCover ? 1 : pages.length;
 
     const context = await this.openContext(input, warnings);
@@ -370,7 +382,7 @@ export class ChromiumRenderer {
     const batchSize = Math.max(1, input.batchSize ?? 12);
     const pages = [...book.pages].sort((a, b) => a.index - b.index);
     const warnings: string[] = [];
-    const fontFamilies = input.webFonts === false ? [] : themeFontFamilies(input.theme);
+    const fontFamilies = themeFontFamilies(input.theme);
     const total = pages.length + (input.cover ? 1 : 0);
     await mkdir(outDir, { recursive: true });
     let bytes = 0;

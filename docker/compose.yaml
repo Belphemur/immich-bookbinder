@@ -17,7 +17,7 @@
 
 services:
   bookbinder:
-    image: ghcr.io/kcb064/immich-bookbinder:latest
+    image: ghcr.io/gymnae/immich-bookbinder:latest
     container_name: immich-bookbinder
     restart: unless-stopped
     # tini as PID 1 so Chromium child processes left by an aborted render are
@@ -38,7 +38,8 @@ services:
       - .env
     volumes:
       # SQLite database, encrypted settings, thumbnail/original cache, renders,
-      # exports. Back this directory up.
+      # exports. Back this directory up. It must belong to uid 1000, or the app
+      # stops at its first start: mkdir -p data && sudo chown 1000:1000 data
       - ./data:/data
     healthcheck:
       # Same probe as the image's HEALTHCHECK; repeated here so Dockge shows it

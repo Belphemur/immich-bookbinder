@@ -31,7 +31,6 @@ export interface RenderServiceDeps {
   log: FastifyBaseLogger;
   /** Pages per Chromium document. */
   batchSize?: number;
-  webFonts?: boolean;
   /**
    * Exact cover sheet size for a Lulu product and page count (M5: Lulu's /cover-dimensions/), or
    * undefined when Lulu is not connected; a throw is reported as a render warning.
@@ -275,7 +274,6 @@ export class RenderService {
         cover,
         shareUrl: this.deps.shareUrl?.(book.id),
         ...(this.deps.batchSize !== undefined ? { batchSize: this.deps.batchSize } : {}),
-        ...(this.deps.webFonts !== undefined ? { webFonts: this.deps.webFonts } : {}),
         onProgress: (pagesDone: number, pagesTotal: number) => {
           const now = Date.now();
           if (now - lastWrite > 250 || pagesDone === pagesTotal) {

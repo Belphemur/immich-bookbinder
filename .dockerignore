@@ -12,10 +12,11 @@
 **/*.log
 # Runtime data and local secrets never belong in an image.
 data
-.env
-.env.*
-# Design sources and prose are not needed to build.
-design
+.devdata
+.devdata-*
+**/.env
+**/.env.*
+# Prose is not needed to build.
 docs
 **/*.md
 # Compose files are for the host, not the image.

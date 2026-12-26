@@ -1,6 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
+// Book and UI faces: the editor draws real pages with the same fonts the PDF uses.
+import '@bookbinder/pages/fonts.css';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/shell.css';

@@ -42,7 +42,7 @@ describe('template library', () => {
     }
   });
 
-  it('only panorama and cover cross the gutter', () => {
+  it('only the cover crosses the gutter', () => {
     for (const t of TEMPLATES) {
       const crosses = t.slots.some((s) => s.x < 1 && s.x + s.w > 1 + 1e-6 && t.kind !== 'page');
       if (t.kind === 'cover') continue;

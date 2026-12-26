@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { BookAsset, BookCover, BookFormat, CoverGeometry, Page, Theme } from '@bookbinder/shared';
 import { NO_FOLIO_TEMPLATE_IDS, pagePx } from '@bookbinder/layout';
 import { CoverView } from './CoverView.js';
-import { GOOGLE_FONTS_HREF } from './meta.js';
 import { PageView, type BookMeta, type ImageSrc } from './PageView.js';
 
 export interface PrintDocumentOptions {
@@ -22,8 +21,8 @@ export interface PrintDocumentOptions {
   assets: ReadonlyMap<string, BookAsset>;
   imageSrc: ImageSrc;
   meta: BookMeta;
-  /** Include the Google Fonts stylesheet link (default true). */
-  webFonts?: boolean;
+  /** Stylesheet with the theme fonts (`packages/pages/fonts`); without it pages use the system fallbacks. */
+  fontsHref?: string | undefined;
   /** Draw folios on body pages (default true). */
   folios?: boolean;
 }
@@ -42,7 +41,6 @@ export function renderPrintDocument(opts: PrintDocumentOptions): string {
   const wIn = format.trimWidthIn + 2 * format.bleedIn;
   const hIn = format.trimHeightIn + 2 * format.bleedIn;
   const px = pagePx(format);
-  const fonts = opts.webFonts ?? true;
   const cover = opts.cover;
   const pageSize = cover && opts.pages.length === 0 ? { w: cover.geometry.widthIn, h: cover.geometry.heightIn } : { w: wIn, h: hIn };
 
@@ -81,7 +79,7 @@ img { image-rendering: auto; }
 <head>
 <meta charset="utf-8">
 <title>print</title>
-${fonts ? `<link rel="stylesheet" href="${GOOGLE_FONTS_HREF}">` : ''}
+${opts.fontsHref ? `<link rel="stylesheet" href="${opts.fontsHref}">` : ''}
 <style>${css}</style>
 </head>
 <body>${body}</body>

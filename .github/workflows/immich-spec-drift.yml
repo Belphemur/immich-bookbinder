@@ -2,8 +2,8 @@ name: Immich OpenAPI spec drift
 
 # The Immich client is generated from the vendored specs/immich-openapi.json
 # (SUPPORTED_IMMICH_VERSION in packages/shared/src/api.ts). Immich releases
-# monthly; this job compares the upstream spec's info.version with ours once a
-# week and keeps a single open issue up to date when they differ.
+# monthly; this job compares the spec of the latest Immich release with ours once
+# a week (not `main`, whose version lags behind the releases) and keeps a single open issue up to date when they differ.
 on:
   schedule:
     - cron: '17 6 * * 1' # Mondays 06:17 UTC
@@ -14,7 +14,6 @@ permissions:
   issues: write
 
 env:
-  UPSTREAM_URL: https://raw.githubusercontent.com/immich-app/immich/main/open-api/immich-openapi-specs.json
   ISSUE_LABEL: immich-spec
 
 jobs:
@@ -23,8 +22,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download upstream spec
-        run: curl -fsSL --retry 3 -o /tmp/upstream.json "$UPSTREAM_URL"
+      - name: Download the spec of the latest Immich release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag=$(gh api repos/immich-app/immich/releases/latest --jq .tag_name)
+          curl -fsSL --retry 3 -o /tmp/upstream.json "https://raw.githubusercontent.com/immich-app/immich/$tag/open-api/immich-openapi-specs.json"
 
       - name: Compare versions and paths
         id: cmp

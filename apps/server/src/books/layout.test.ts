@@ -1,7 +1,7 @@
 import { Book, BookAsset, FORMAT_PRESETS, Preflight, RenderJob } from '@bookbinder/shared';
 import { coverGeometry, placedAssetIds } from '@bookbinder/layout';
 import { readdirSync } from 'node:fs';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFName } from 'pdf-lib';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -20,7 +20,7 @@ describe('album → layout → render', () => {
 
   beforeAll(async () => {
     immich = await startFakeImmich({ photos: 26, originalLongEdge: 1200 });
-    t = await createTestApp({}, { render: { batchSize: 4, webFonts: false } });
+    t = await createTestApp({}, { render: { batchSize: 4 } });
     cookie = await loginCookie(t.app);
     const saved = await t.app.inject({ method: 'PUT', url: '/api/settings/immich', headers: { cookie }, payload: { url: immich.url, apiKey: 'test-api-key-1234' } });
     expect(saved.statusCode).toBe(200);
@@ -130,6 +130,10 @@ describe('album → layout → render', () => {
     expect(width).toBeCloseTo(8.75 * 72, 0);
     expect(height).toBeCloseTo(8.75 * 72, 0);
     expect(doc.getTitle()).toBe('Portugal 2026');
+    // The bundled theme fonts are embedded; the renderer blocks every request to the network.
+    const fonts = doc.context.enumerateIndirectObjects().flatMap(([, o]) => (o instanceof PDFDict && o.has(PDFName.of('FontName')) ? [String(o.get(PDFName.of('FontName')))] : []));
+    expect(fonts.some((f) => f.includes('Newsreader'))).toBe(true);
+    expect(fonts.some((f) => f.includes('SourceSerif'))).toBe(true);
     // Every photo in the book went through the image pipeline: originals are not touched for proofs.
     expect(immich.requests.some((r) => r.path.includes('/original'))).toBe(false);
     expect(immich.requests.filter((r) => r.path.endsWith('/thumbnail')).length).toBeGreaterThanOrEqual(26);

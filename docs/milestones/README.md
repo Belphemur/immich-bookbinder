@@ -4,12 +4,8 @@ One file per remaining roadmap milestone. Each spec is written so a single sessi
 milestone without re-deriving the design: what exists to build on, what to build, the judgement
 calls already made, what is out of scope, and how to prove it works.
 
-| File | Milestone | Depends on |
-|---|---|---|
-| [M4.md](M4.md) | Print-ready output and public viewer | M3 (done) |
-| [M5.md](M5.md) | Lulu ordering | M4 (cover PDF, public exports) |
-| [M6.md](M6.md) | Free-form designer | M4 (viewer shows the same pages) |
-| [M7.md](M7.md) | Optional AI, pets, maps, polish | M4, M5 |
+No milestone has an open spec right now. The next one is F2 (German) on the [roadmap](../roadmap.md). The
+specs of M4 to M7 are finished and live in the git history (`git log -- docs/milestones`).
 
 ## How a milestone session runs
 
@@ -23,8 +19,8 @@ calls already made, what is out of scope, and how to prove it works.
    concrete manual check listed under "Verification".
 5. Run `corepack pnpm check` again, then the manual flow against the fake Immich if the milestone
    touches the UI. Fix, do not skip, anything red.
-6. Update docs: the files named in the spec, the README status paragraph, the roadmap row
-   (`planned` -> `done`), and `docker/.env.example` + `docs/deploy-dockge.md` if configuration changed.
+6. Update docs: the files named in the spec, the README's status line and features, the row in
+   `docs/roadmap.md` (`next` -> `done`), and `docker/.env.example` + `docs/deploy-dockge.md` if configuration changed.
 7. One commit on `main`: `Mn <name>: <what landed>`, body listing the judgement calls made without
    Kevin. Push only when asked.
 8. Save a memory note (the project memory directory is shared across sessions) with the non-obvious

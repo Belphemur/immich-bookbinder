@@ -7,7 +7,7 @@ Fastify 5 API for immich-bookbinder: admin auth, encrypted settings, Immich prox
 | Script | What it does |
 |---|---|
 | `pnpm --filter @bookbinder/server dev` | `tsx watch src/main.ts` |
-| `pnpm --filter @bookbinder/server build` | regenerates Immich types, then bundles to `dist/main.js` with tsup (workspace packages inlined, node_modules external) |
+| `pnpm --filter @bookbinder/server build` | regenerates Immich types, then bundles to `dist/main.js` with tsup (workspace packages inlined, node_modules external) and copies the book fonts to `dist/fonts` |
 | `pnpm --filter @bookbinder/server start` | `node dist/main.js` (needs `drizzle/` next to `dist/`) |
 | `pnpm --filter @bookbinder/server typecheck` | regenerates Immich types, then `tsc --noEmit` |
 | `pnpm --filter @bookbinder/server test` | vitest (no network; Immich is mocked) |
@@ -18,22 +18,7 @@ Fastify 5 API for immich-bookbinder: admin auth, encrypted settings, Immich prox
 
 ## Environment
 
-| Variable | Required | Default | Notes |
-|---|---|---|---|
-| `SECRET_KEY` | yes | | >= 32 chars. Signs the session cookie and derives (HKDF) the AES-256-GCM key that encrypts secrets at rest. Changing it invalidates sessions and stored API keys. |
-| `ADMIN_PASSWORD` | one of | | Plain admin password, compared in constant time. |
-| `ADMIN_PASSWORD_HASH` | one of | | argon2id PHC string (`$argon2id$...`); preferred over the plain password. |
-| `PORT` | | `3080` | |
-| `HOST` | | `0.0.0.0` | |
-| `DATA_DIR` | | `./data` | Holds `bookbinder.sqlite` (WAL), `cache/`, `exports/`. Created on start. |
-| `PUBLIC_URL` | | | Absolute external URL for share links and Lulu PDF downloads. The session cookie is `Secure` only on HTTPS requests (`secure: 'auto'`), so plain `http://nas:3080` logins keep working. |
-| `LULU_BASE_URL` | | | Development only: base URL of a fake Lulu (`src/test/fake-lulu.ts`) used instead of `api.sandbox.lulu.com` / `api.lulu.com` for both environments. Never set it in production. |
-| `TRUST_CF_ACCESS` | | `false` | When `true`, a request carrying `Cf-Access-Authenticated-User-Email` counts as the authenticated admin. Only enable behind Cloudflare Access. |
-| `LOG_LEVEL` | | `info` | pino level. |
-| `NODE_ENV` | | `development` | `production` enables the CSP and JSON logs; `test` silences logging. |
-| `WEB_DIST` | | `../web/dist` (relative to this package) | Built web app; served with an SPA fallback only if `index.html` exists. |
-
-Startup fails with a list of the missing/invalid variables.
+See [docs/configuration.md](../../docs/configuration.md). In development the server also loads `apps/server/.env`.
 
 ## Routes
 

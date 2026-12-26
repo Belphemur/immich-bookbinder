@@ -41,8 +41,8 @@ type LoggerOption = NonNullable<FastifyServerOptions['logger']>;
 export interface BuildAppOptions {
   /** Override Fastify's logger (tests pass `false`). */
   logger?: LoggerOption;
-  /** Render tuning (tests use small batches and no web fonts). */
-  render?: { batchSize?: number; webFonts?: boolean };
+  /** Render tuning (tests use small batches). */
+  render?: { batchSize?: number };
   /** Selection tuning (tests cap the analysis workers). */
   selection?: { concurrency?: number };
   /** Lulu order tuning (tests poll in milliseconds and turn the ticker off). */
@@ -164,7 +164,6 @@ ${config.LULU_BASE_URL ?? ''}`;
       cacheDir: config.cacheDir,
       log: app.log,
       ...(opts.render?.batchSize !== undefined ? { batchSize: opts.render.batchSize } : {}),
-      ...(opts.render?.webFonts !== undefined ? { webFonts: opts.render.webFonts } : {}),
       notify: (event) => notifier.notify(event),
       // The colophon's QR code needs a stable public origin; without one the page prints no code.
       shareUrl: (bookId) => {
@@ -211,8 +210,8 @@ ${config.LULU_BASE_URL ?? ''}`;
           directives: {
             'default-src': ["'self'"],
             'script-src': ["'self'"],
-            'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
-            'font-src': ["'self'", 'data:', 'https://fonts.gstatic.com'],
+            'style-src': ["'self'", "'unsafe-inline'"],
+            'font-src': ["'self'", 'data:'],
             'img-src': ["'self'", 'data:', 'blob:'],
             'connect-src': ["'self'"],
             'object-src': ["'none'"],

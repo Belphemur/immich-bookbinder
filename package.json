@@ -4,7 +4,7 @@
   "private": true,
   "description": "Self-hosted photo books from your Immich library: auto-select, lay out, print-ready PDF, order.",
   "license": "AGPL-3.0-only",
-  "repository": "github:kcb064/immich-bookbinder",
+  "repository": "github:gymnae/immich-bookbinder",
   "type": "module",
   "engines": {
     "node": ">=22",
@@ -16,7 +16,6 @@
     "build": "corepack pnpm -r build",
     "typecheck": "corepack pnpm -r typecheck",
     "lint": "eslint .",
-    "format": "prettier --write .",
     "test": "vitest run",
     "check": "corepack pnpm lint && corepack pnpm -r typecheck && corepack pnpm test && corepack pnpm -r build",
     "generate:immich": "openapi-typescript specs/immich-openapi.json -o apps/server/src/immich/generated/immich.d.ts",
@@ -26,7 +25,6 @@
     "@types/node": "^22.20.8",
     "eslint": "^10.17.0",
     "openapi-typescript": "^7.13.0",
-    "prettier": "^3.10.3",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.77.0",
     "vitest": "^5.1.2"

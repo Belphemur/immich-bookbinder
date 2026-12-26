@@ -8,7 +8,7 @@ import { useClearAi, useSaveAi, useSettings, useTestAi } from '../lib/queries.ts
 import { errorMessage } from '../lib/api.ts';
 import { formatNumber } from '../lib/format.ts';
 
-const AI_DOC = 'https://github.com/kcb064/immich-bookbinder/blob/main/docs/ai.md';
+const AI_DOC = 'https://github.com/gymnae/immich-bookbinder/blob/main/docs/ai.md';
 
 /** Settings → Claude (M7): the switch, the key (encrypted, never shown again), the model, and a test call. */
 export function AiSection() {

@@ -288,18 +288,6 @@ const raw: Template[] = [
       text('cap', 'caption', 1 + f(56), f(748), C, f(24)),
     ],
   },
-  {
-    id: 'panorama-spread',
-    name: 'Panorama across the gutter',
-    kind: 'spread',
-    photoCount: 1,
-    crossesGutter: true,
-    tags: ['panorama'],
-    slots: [
-      hero('p1', -B, f(120), 2 + 2 * B, f(520), { aspect: [2.5, 3, 2], bleed: true }),
-      text('cap', 'caption', 1 + S, f(664), C, f(24)),
-    ],
-  },
   // ---- cover (back = -1..0, front = 0..1; the renderer inserts the spine between them)
   {
     id: 'cover-editorial',

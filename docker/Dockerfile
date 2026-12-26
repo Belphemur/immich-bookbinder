@@ -39,6 +39,7 @@ COPY apps/web/package.json apps/web/
 COPY packages/shared/package.json packages/shared/
 COPY packages/layout/package.json packages/layout/
 COPY packages/scoring/package.json packages/scoring/
+COPY packages/pages/package.json packages/pages/
 # The pnpm content-addressable store lives in a BuildKit cache mount so repeated
 # builds do not re-download packages. Browsers are installed in the runtime
 # stage, so skip Playwright's postinstall download here.
@@ -48,7 +49,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 
 # ---------------------------------------------------------------------------
 FROM deps AS build
-# .dockerignore keeps node_modules, dist, docs, design and .env out of the context.
+# .dockerignore keeps node_modules, dist, docs, local data and .env out of the context.
 COPY . .
 # generate:immich and generate:lulu write the gitignored client types from the
 # vendored specs, so they must run before typecheck/build.
@@ -67,9 +68,9 @@ ARG PLAYWRIGHT_VERSION
 
 LABEL org.opencontainers.image.title="immich-bookbinder" \
       org.opencontainers.image.description="Self-hosted photo books from your Immich library: auto-select, lay out, print-ready PDF, order via Lulu." \
-      org.opencontainers.image.source="https://github.com/kcb064/immich-bookbinder" \
+      org.opencontainers.image.source="https://github.com/gymnae/immich-bookbinder" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
-      org.opencontainers.image.url="https://github.com/kcb064/immich-bookbinder"
+      org.opencontainers.image.url="https://github.com/gymnae/immich-bookbinder"
 
 # Browsers go to a fixed system path instead of ~/.cache so they survive the
 # switch to the non-root user below and are found by playwright at runtime.
@@ -93,7 +94,7 @@ RUN groupmod -n bookbinder node \
     && chown -R bookbinder:bookbinder /data /app
 
 # Server: pruned prod node_modules + rewritten package.json (keeps "type":"module"),
-# then the compiled output so /app/server/main.js is the entrypoint.
+# then the compiled output (main.js and the book fonts) so /app/server/main.js is the entrypoint.
 COPY --from=build --chown=bookbinder:bookbinder /out/server/node_modules /app/server/node_modules
 COPY --from=build --chown=bookbinder:bookbinder /out/server/package.json  /app/server/package.json
 COPY --from=build --chown=bookbinder:bookbinder /repo/apps/server/dist    /app/server

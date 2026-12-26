@@ -34,7 +34,7 @@ export const Template = z.object({
   photoCount: z.number().int().nonnegative(),
   /** For spreads: whether a photo may cross the gutter. */
   crossesGutter: z.boolean().default(false),
-  /** Tags the paginator uses: 'opener', 'panorama', 'contact', 'text', 'closing'. */
+  /** Tags the paginator uses: 'opener', 'contact', 'text', 'closing'. */
   tags: z.array(z.string()).default([]),
   slots: z.array(SlotSpec),
 });

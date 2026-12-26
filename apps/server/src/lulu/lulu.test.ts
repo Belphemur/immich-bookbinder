@@ -108,7 +108,7 @@ describe('Lulu ordering', () => {
     // Originals large enough that preflight has no low-resolution errors (wide frames get cropped onto square pages, so 3400 px keeps every crop above 150 ppi).
     immich = await startFakeImmich({ photos: 14, originalLongEdge: 3400 });
     lulu = await startFakeLulu();
-    t = await createTestApp({ LULU_BASE_URL: lulu.url }, { render: { batchSize: 6, webFonts: false }, lulu: { pollIntervalMs: 20, pollTimeoutMs: 5_000, tickerMs: 0 } });
+    t = await createTestApp({ LULU_BASE_URL: lulu.url }, { render: { batchSize: 6 }, lulu: { pollIntervalMs: 20, pollTimeoutMs: 5_000, tickerMs: 0 } });
     // The fake Lulu really downloads the exports, so the app must listen on a port and know its public URL.
     const origin = await t.app.listen({ port: 0, host: '127.0.0.1' });
     cookie = await loginCookie(t.app);

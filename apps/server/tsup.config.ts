@@ -1,3 +1,4 @@
+import { cp } from 'node:fs/promises';
 import { defineConfig } from 'tsup';
 
 /**
@@ -15,5 +16,7 @@ export default defineConfig({
   sourcemap: true,
   splitting: false,
   noExternal: ['@bookbinder/shared', '@bookbinder/layout', '@bookbinder/pages', '@bookbinder/scoring'],
+  // The renderer serves the book fonts to Chromium from here (src/render/renderer.ts).
+  onSuccess: () => cp('../../packages/pages/fonts', 'dist/fonts', { recursive: true }),
   banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
 });

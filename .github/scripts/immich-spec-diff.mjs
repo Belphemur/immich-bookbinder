@@ -22,7 +22,7 @@ const drift = localVersion !== remoteVersion;
 
 const list = (items) => (items.length ? items.map((p) => `- \`${p}\``) : ['- none']);
 const body = [
-  `Vendored \`specs/immich-openapi.json\` is **${localVersion}**; upstream \`main\` is **${remoteVersion}**.`,
+  `Vendored \`specs/immich-openapi.json\` is **${localVersion}**; the latest Immich release is **${remoteVersion}**.`,
   '',
   `Paths added upstream (${added.length}):`,
   ...list(added),
