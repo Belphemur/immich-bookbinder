@@ -33,6 +33,13 @@ const NO_SPINE: ReadonlySet<LuluBinding> = new Set(['SS', 'CO']);
 export const SOFTCOVER_SPINE_ALLOWANCE_IN = 0.06;
 /** ESTIMATE, verified against Lulu /cover-dimensions/ in M5: paper folded around the boards of a hardcover. */
 export const HARDCOVER_WRAP_IN = 0.75;
+/**
+ * Linen Wrap hardcover: the dust jacket sheet includes a front and back flap, plus only bleed on
+ * top and bottom. Flap width is Lulu's template figure (3.375 in as of 2026); when Lulu credentials
+ * are configured /cover-dimensions/ supplies the exact sheet and the horizontal margin is derived
+ * from it as (width - 2 trim - spine) / 2.
+ */
+export const LULU_LINEN_FLAP_IN = 3.375;
 
 /** Below this the spine is too thin for text; the renderer leaves it blank. */
 export const MIN_SPINE_TEXT_IN = 0.25;
@@ -59,7 +66,27 @@ export function coverGeometry(format: BookFormat, product: LuluProduct, pageCoun
   const cewe = ceweProduct(format);
   if (cewe) return ceweCoverGeometry(format, cewe, pageCount);
   const trimW = format.trimWidthIn;
+  const hard = HARDCOVER.has(product.binding);
+  const pages = Math.max(0, pageCount);
+  const hardcoverSpineIn = (): number => LULU_HARDCOVER_SPINE_IN.find(([max]) => pages <= max)![1];
   if (override) {
+    if (product.binding === 'LW') {
+      // Dust jacket: width covers flap + cover + spine + cover + flap; the height difference is only
+      // the top/bottom bleed/overhang. Keep the hardcover spine table so panels stay aligned even
+      // when Lulu returns width/height only.
+      const spineIn = override.spineIn ?? hardcoverSpineIn();
+      const wrapIn = Math.max(0, (override.widthIn - 2 * trimW - spineIn) / 2);
+      const wrapYIn = Math.max(0, (override.heightIn - format.trimHeightIn) / 2);
+      return {
+        widthIn: round4(override.widthIn),
+        heightIn: round4(override.heightIn),
+        spineIn: round4(spineIn),
+        wrapIn: round4(wrapIn),
+        ...(round4(wrapYIn) !== round4(wrapIn) ? { wrapYIn: round4(wrapYIn) } : {}),
+        frontLeftIn: round4(wrapIn + trimW + spineIn),
+        source: 'lulu',
+      };
+    }
     const wrapIn = override.spineIn === undefined ? Math.max(0, (override.heightIn - format.trimHeightIn) / 2) : Math.max(0, (override.widthIn - 2 * trimW - override.spineIn) / 2);
     const spineIn = override.spineIn ?? Math.max(0, override.widthIn - 2 * trimW - 2 * wrapIn);
     return {
@@ -71,13 +98,22 @@ export function coverGeometry(format: BookFormat, product: LuluProduct, pageCoun
       source: 'lulu',
     };
   }
-  const hard = HARDCOVER.has(product.binding);
-  const pages = Math.max(0, pageCount);
   const spineIn = hard
-    ? LULU_HARDCOVER_SPINE_IN.find(([max]) => pages <= max)![1]
+    ? hardcoverSpineIn()
     : NO_SPINE.has(product.binding)
       ? 0
       : round4(pages * PAPER_CALIPER_IN[product.paper] + SOFTCOVER_SPINE_ALLOWANCE_IN);
+  if (product.binding === 'LW') {
+    return {
+      widthIn: round4(2 * LULU_LINEN_FLAP_IN + 2 * trimW + spineIn),
+      heightIn: round4(format.trimHeightIn + 2 * format.bleedIn),
+      spineIn,
+      wrapIn: LULU_LINEN_FLAP_IN,
+      ...(format.bleedIn !== LULU_LINEN_FLAP_IN ? { wrapYIn: format.bleedIn } : {}),
+      frontLeftIn: round4(LULU_LINEN_FLAP_IN + trimW + spineIn),
+      source: 'estimate',
+    };
+  }
   const wrapIn = hard ? HARDCOVER_WRAP_IN : format.bleedIn;
   return {
     widthIn: round4(2 * wrapIn + 2 * trimW + spineIn),

@@ -213,6 +213,9 @@ export interface PrintJobLineItem {
   interior: { sourceUrl: string; md5: string };
   cover: { sourceUrl: string; md5: string };
   externalId?: string;
+  /** Linen Wrap hardcover: foil stamp on the cloth spine (optional; combined <= 42 chars). */
+  foilStampTitle?: string;
+  foilStampAuthor?: string;
 }
 
 export interface CreatePrintJobInput {
@@ -396,6 +399,8 @@ export function createLuluClient(opts: LuluClientOptions) {
             pod_package_id: li.podPackageId,
             interior: { source_url: li.interior.sourceUrl, source_md5_sum: li.interior.md5 },
             cover: { source_url: li.cover.sourceUrl, source_md5_sum: li.cover.md5 },
+            ...(li.foilStampTitle ? { foil_stamp_title_text: li.foilStampTitle } : {}),
+            ...(li.foilStampAuthor ? { foil_stamp_author_text: li.foilStampAuthor } : {}),
           },
         })),
       } as unknown as CreateBody;

@@ -15,6 +15,29 @@ describe('coverGeometry', () => {
     expect(g.frontLeftIn).toBeCloseTo(0.75 + 8.5 + g.spineIn, 4);
   });
 
+  it('gives linen wrap a dust-jacket sheet with flaps and only top/bottom bleed', () => {
+    const letter = FORMAT_PRESETS['lulu-letter-portrait']!;
+    const product = LuluProduct.parse({ binding: 'LW', linenColor: 'N', foilColor: 'G' });
+    const g = coverGeometry(letter, product, 48);
+    expect(g.spineIn).toBe(0.25);
+    expect(g.wrapIn).toBe(3.375);
+    expect(g.wrapYIn).toBeCloseTo(letter.bleedIn, 4);
+    expect(g.widthIn).toBeCloseTo(2 * 3.375 + 2 * 8.5 + 0.25, 4);
+    expect(g.heightIn).toBeCloseTo(11 + 2 * 0.125, 4);
+    expect(g.frontLeftIn).toBeCloseTo(3.375 + 8.5 + 0.25, 4);
+  });
+
+  it('derives linen dust-jacket margins from Lulu cover dimensions', () => {
+    const letter = FORMAT_PRESETS['lulu-letter-portrait']!;
+    const product = LuluProduct.parse({ binding: 'LW' });
+    const g = coverGeometry(letter, product, 240, { widthIn: 2 * 3.5 + 17 + 0.8125, heightIn: 11.5, spineIn: 0.8125 });
+    expect(g.source).toBe('lulu');
+    expect(g.spineIn).toBe(0.8125);
+    expect(g.wrapIn).toBeCloseTo(3.5, 4);
+    expect(g.wrapYIn).toBeCloseTo(0.25, 4);
+    expect(g.frontLeftIn).toBeCloseTo(3.5 + 8.5 + 0.8125, 4);
+  });
+
   it("gives a perfect-bound book Lulu's pages / 444 + 0.06 in spine and only the bleed around the trim", () => {
     const g = coverGeometry(square, LuluProduct.parse({ binding: 'PB', paper: '060UW444' }), 111);
     expect(g.spineIn).toBeCloseTo(0.25 + 0.06, 4);

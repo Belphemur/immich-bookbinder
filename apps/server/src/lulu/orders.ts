@@ -3,6 +3,9 @@ import {
   FORMAT_PRESETS,
   FileValidation,
   LuluJobStatus,
+  luluBindingAvailable,
+  luluFoilStamp,
+  luluFoilStampIssue,
   luluPodPackageId,
   OrderCost,
   OrderMessage,
@@ -10,7 +13,9 @@ import {
   ShippingAddress,
   ShippingOption,
   type Book,
+  type BookFormat,
   type LuluEnv,
+  type LuluProduct,
   type LuluRemoteJob,
   type OrderLineItem,
   type OrderStatus,
@@ -129,6 +134,16 @@ const Validation = z.object({ interior: FileValidation.optional(), cover: FileVa
 type ValidationState = z.infer<typeof Validation>;
 
 /** A further book in an order (M7), stored as JSON in `orders.line_items`. */
+/** Product choices the app cannot send to Lulu (unsupported trim/binding or invalid foil text). */
+function luluProductIssue(format: BookFormat, product: LuluProduct): string | undefined {
+  if (!luluBindingAvailable(format, product.binding)) {
+    return product.binding === 'LW'
+      ? 'Linen Wrap hardcover is only available in the Digest (5.5 × 8.5), A5 (5.83 × 8.27), US Trade (6 × 9), Royal (6.14 × 9.21), A4 portrait and US Letter portrait trims.'
+      : `Lulu binding ${product.binding} is not available for ${format.name}.`;
+  }
+  return luluFoilStampIssue(product);
+}
+
 const ExtraLineItem = z.object({
   bookId: z.string(),
   title: z.string(),
@@ -383,6 +398,8 @@ export class OrderService {
     }
     const ready = this.readyFiles(book);
     const { format, printFile, coverFile, print, cover } = ready;
+    const mainIssue = luluProductIssue(format, book.luluProduct);
+    if (mainIssue) throw new OrderError(400, `"${book.title}": ${mainIssue}`);
     // Further books in the same parcel (M7): every one checked the same way, before anything is created.
     const extras: Array<{ book: Book; quantity: number; files: ReturnType<OrderService['readyFiles']> }> = [];
     for (const e of input.extraBooks) {
@@ -390,7 +407,10 @@ export class OrderService {
       if (extras.some((x) => x.book.id === e.bookId)) throw new OrderError(400, 'A book is listed twice among the extra books.');
       const other = this.deps.books.get(e.bookId);
       if (!other) throw new OrderError(404, `Book ${e.bookId} not found`);
-      extras.push({ book: other, quantity: e.quantity, files: this.readyFiles(other) });
+      const files = this.readyFiles(other);
+      const extraIssue = luluProductIssue(files.format, other.luluProduct);
+      if (extraIssue) throw new OrderError(400, `"${other.title}": ${extraIssue}`);
+      extras.push({ book: other, quantity: e.quantity, files });
     }
 
     const id = randomUUID();
@@ -609,6 +629,8 @@ export class OrderService {
     const extraItems = this.extras(row).map((li, i) => {
       const ei = this.deps.exports.get(li.interiorExportId ?? '');
       const ec = this.deps.exports.get(li.coverExportId ?? '');
+      const other = this.deps.books.get(li.bookId);
+      if (!other) throw new OrderError(404, `Book "${li.title}" no longer exists; validate and quote again.`);
       if (!ei || !ec || this.deps.exports.isExpired(ei) || this.deps.exports.isExpired(ec)) throw new OrderError(409, `The export URLs of "${li.title}" are gone or expired; validate and quote again.`);
       return {
         title: li.title,
@@ -617,6 +639,7 @@ export class OrderService {
         interior: { sourceUrl: `${base}${exportPath(ei.token)}`, md5: ei.md5 },
         cover: { sourceUrl: `${base}${exportPath(ec.token)}`, md5: ec.md5 },
         externalId: `${row.externalId}:${i + 2}`,
+        ...luluFoilStamp(other.luluProduct),
       };
     });
     try {
@@ -633,6 +656,7 @@ export class OrderService {
             interior: { sourceUrl: `${base}${exportPath(interior.token)}`, md5: interior.md5 },
             cover: { sourceUrl: `${base}${exportPath(cover.token)}`, md5: cover.md5 },
             externalId: `${row.externalId}:1`,
+            ...luluFoilStamp(book.luluProduct),
           },
           ...extraItems,
         ],

@@ -301,7 +301,9 @@ export function BookDetailPage() {
                   {bindingName(b.luluProduct.binding, b.formatId)}{' '}
                   {luluFormat ? (
                     <span className="muted mono small">
-                      {b.luluProduct.binding} · {b.luluProduct.paper} · {b.luluProduct.finish} · {b.luluProduct.quality}
+                      {b.luluProduct.binding}
+                      {b.luluProduct.binding === 'LW' ? ` · linen ${b.luluProduct.linenColor} · foil ${b.luluProduct.foilColor}` : ''} · {b.luluProduct.paper} ·{' '}
+                      {b.luluProduct.finish} · {b.luluProduct.quality}
                     </span>
                   ) : format?.ceweProductId ? (
                     <span className="muted mono small">{format.ceweProductId}</span>

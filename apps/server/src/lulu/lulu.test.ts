@@ -7,7 +7,7 @@ import { PDFDocument } from 'pdf-lib';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { renders } from '../db/schema.js';
-import { LuluFileValidation, LuluPrintJob, LuluShippingOptions } from './client.js';
+import { createLuluClient, LuluFileValidation, LuluPrintJob, LuluShippingOptions } from './client.js';
 import { chromiumAvailable } from '../render/renderer.js';
 import { SPINE_ESTIMATED_WARNING } from '../render/service.js';
 import { createTestApp, loginCookie, type TestApp } from '../test/helpers.js';
@@ -45,6 +45,51 @@ describe('Lulu print-job schema', () => {
   it('narrows numeric shipping option costs to money strings', () => {
     const rows = LuluShippingOptions.parse([{ level: 'MAIL', cost_excl_tax: 4.5 }, { level: 'GROUND', cost_excl_tax: '7.99' }, { level: 'EXPRESS', cost_excl_tax: null }]);
     expect(rows.map((r) => r.cost_excl_tax)).toEqual(['4.50', '7.99', null]);
+  });
+
+  it('sends linen-wrap foil stamp text inside printable_normalization', async () => {
+    const requests: Array<{ url: string; body?: string }> = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      let body = typeof init?.body === 'string' ? init.body : undefined;
+      if (body === undefined && input instanceof Request) body = await input.clone().text();
+      if (url.includes('/token')) {
+        return new Response(JSON.stringify({ access_token: 'token', expires_in: 3600 }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      requests.push({ url, ...(body !== undefined ? { body } : {}) });
+      return new Response(JSON.stringify({ id: 9, status: 'CREATED', line_items: [] }), {
+        status: 201,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    const client = createLuluClient({ env: 'sandbox', clientKey: 'key', clientSecret: 'secret', baseUrl: 'https://lulu.test', fetch: fetchImpl });
+    await client.createPrintJob({
+      contactEmail: ADDRESS.email,
+      externalId: 'linen-1',
+      shippingLevel: 'MAIL',
+      shippingAddress: ADDRESS,
+      lineItems: [
+        {
+          title: 'Linen book',
+          quantity: 1,
+          podPackageId: '0850X1100.FC.PRE.LW.080CW444.MNG',
+          interior: { sourceUrl: 'https://example.test/interior.pdf', md5: '0'.repeat(32) },
+          cover: { sourceUrl: 'https://example.test/cover.pdf', md5: '0'.repeat(32) },
+          foilStampTitle: 'My Book',
+          foilStampAuthor: 'Author',
+        },
+      ],
+    });
+    const sent = JSON.parse(requests.find((r) => r.url.endsWith('/print-jobs/'))!.body!) as {
+      line_items: Array<{ printable_normalization: Record<string, unknown> }>;
+    };
+    const pn = sent.line_items[0]!.printable_normalization;
+    expect(pn['pod_package_id']).toBe('0850X1100.FC.PRE.LW.080CW444.MNG');
+    expect(pn['foil_stamp_title_text']).toBe('My Book');
+    expect(pn['foil_stamp_author_text']).toBe('Author');
   });
 });
 

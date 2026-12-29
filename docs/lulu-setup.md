@@ -32,12 +32,14 @@ Default: **`0850X0850.FC.PRE.CW.080CW444.MXX`**
 
 | Segment | Default | Meaning | Alternatives in the app |
 |---|---|---|---|
-| Trim | `0850X0850` | 8.5 x 8.5 in | `0750X0750`, `0850X1100`, `1100X0850`, `0900X0700`, `0827X1169` (from the preset) |
+| Trim | `0850X0850` | 8.5 x 8.5 in | All 16 Lulu Print API trim sizes: Pocketbook 4.25 × 6.875, Novella 5 × 8, Digest 5.5 × 8.5, A5 5.83 × 8.27, US Trade 6 × 9, Royal 6.14 × 9.21, Comic 6.63 × 10.25, Small Square 7.5 × 7.5, Executive 7 × 10, Crown Quarto 7.44 × 9.68, Square 8.5 × 8.5, A4 8.27 × 11.69, US Letter 8.5 × 11, Landscape 9 × 7, US Letter landscape 11 × 8.5, A4 landscape 11.69 × 8.27 |
 | Ink | `FC` | Full colour | fixed |
 | Quality | `PRE` | Premium colour (photo quality) | `STD` standard colour |
-| Binding | `CW` | Hardcover casewrap | `PB` perfect bound (paperback), `CO` coil, `SS` saddle stitch. `LW` linen wrap with dust jacket is listed but not orderable yet: its SKUs end in linen and foil colour letters (`MNG` and the like) that the app does not model, and the plain `XX` finish would be refused |
+| Binding | `CW` | Hardcover casewrap | `LW` linen wrap hardcover with dust jacket (Digest, A5, US Trade, Royal, A4 portrait, US Letter portrait only), `PB` perfect bound (paperback), `CO` coil, `SS` saddle stitch |
 | Paper | `080CW444` | 80# coated white | `060UW444` 60# uncoated white, `060UC444` 60# uncoated cream |
-| Finish | `MXX` | Matte cover | `GXX` gloss |
+| Finish | `MXX` | Matte cover | `GXX` gloss; for `LW` the last three letters are finish + linen colour + foil colour, e.g. `.MNG` = matte, navy linen, gold foil (linen N/G/R/B/T/F, foil G/B/W) |
+
+Linen Wrap hardcover also accepts optional spine foil text (`foilTitle` / `foilAuthor`, combined up to 42 characters; both blank omits foil stamping). Its cover sheet is the dust jacket: horizontal margins include the 3.375 in flaps and the hardcover spine table, while `POST /cover-dimensions/` supplies the exact sheet when Lulu credentials are connected.
 
 Constraints the app enforces: casewrap needs 24 to 800 interior pages; perfect-bound on coated paper 20+; page count always even. Price is fetched live from `/print-job-cost-calculations/` (casewrap premium colour is roughly $11 plus about $0.21 per page before shipping; the app never hardcodes it).
 

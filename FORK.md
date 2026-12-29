@@ -65,6 +65,12 @@ Upstream was built around landscape/square templates, Anthropic Claude only, day
   `docker context create tower --docker "host=ssh://root@tower"`
   `docker --context tower build -f docker/Dockerfile -t ghcr.io/belphemur/immich-bookbinder:latest .`
 
+### 9. Lulu hardcovers and all Lulu formats
+- All 16 Lulu Print API trim sizes are in `FORMAT_PRESETS` (Pocketbook 4.25×6.875, Novella 5×8, Digest 5.5×8.5, A5 5.83×8.27, US Trade 6×9, Royal 6.14×9.21, Comic 6.63×10.25, Small Square 7.5×7.5, Executive 7×10, Crown Quarto 7.44×9.68, Square 8.5×8.5, A4 8.27×11.69, US Letter 8.5×11, Landscape 9×7, US Letter landscape 11×8.5, A4 landscape 11.69×8.27).
+- **Hardcover casewrap** (`CW`) remains the default; **hardcover linen wrap with dust jacket** (`LW`) is now orderable: `linenColor` (N/G/R/B/T/F), `foilColor` (G/B/W), optional `foilTitle`/`foilAuthor` (combined ≤ 42 chars, sent as `foil_stamp_title_text` / `foil_stamp_author_text` inside `printable_normalization` for Linen Wrap only). Linen wrap is restricted to its supported trims (Digest, A5, US Trade, Royal, A4, US Letter portrait).
+- Linen dust-jacket cover geometry: 3.375 in flaps horizontally and bleed vertically in the estimate, with Lulu `/cover-dimensions/` overriding to the exact sheet (hardcover spine table kept).
+- Tests cover all trim sizes, pod_package_id generation, binder restrictions, foil validation, dust-jacket geometry, and foil fields in the print-job payload.
+
 ## Validation
 
 From the repository root (with pnpm available through corepack or `npx pnpm`):
@@ -76,7 +82,7 @@ pnpm test
 pnpm -r build
 ```
 
-Last run: 322 tests passed (9 skipped), lint/typecheck/build clean.
+Last run: 328 tests passed (9 skipped), lint/typecheck/build clean.
 
 ## Upstream sync
 

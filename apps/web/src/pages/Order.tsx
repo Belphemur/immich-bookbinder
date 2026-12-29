@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
-import { FORMAT_PRESETS, LULU_ADDRESS_LIMITS, luluPodPackageId, SHIPPING_LEVEL_LABELS, type ShippingAddress, ShippingAddressInput, ShippingLevel } from '@bookbinder/shared';
-import type { Book, LuluBinding, LuluFinish, LuluPaper, LuluProduct, RenderJob, ShippingOption } from '@bookbinder/shared';
+import { FORMAT_PRESETS, LULU_ADDRESS_LIMITS, luluBindingAvailable, luluFoilStampIssue, luluPodPackageId, SHIPPING_LEVEL_LABELS, type ShippingAddress, ShippingAddressInput, ShippingLevel } from '@bookbinder/shared';
+import type { Book, LuluBinding, LuluFinish, LuluFoilColor, LuluLinenColor, LuluPaper, LuluProduct, RenderJob, ShippingOption } from '@bookbinder/shared';
 import { PageHeader } from '../components/Shell.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Button, Chip, Field, LinkButton, Note, Select, Skeleton, TextInput } from '../components/ui.tsx';
@@ -11,13 +11,25 @@ import { useBook, useCancelOrder, useOrders, usePreflight, usePrepareOrder, useR
 import { errorMessage, isApiError } from '../lib/api.ts';
 import { formatMoney } from '../lib/format.ts';
 
-const BINDINGS: Array<{ value: LuluBinding; label: string; hint: string; disabled?: boolean }> = [
+const BINDINGS: Array<{ value: LuluBinding; label: string; hint: string }> = [
   { value: 'CW', label: 'Hardcover, casewrap', hint: 'Photo printed on the boards. 24 to 800 pages.' },
-  // Lulu's linen-wrap SKUs end in linen and foil colour letters the app does not model yet; the plain `XX` finish would be refused.
-  { value: 'LW', label: 'Hardcover, linen with dust jacket (not yet orderable)', hint: 'Cloth boards, the cover on the jacket. Needs linen and foil colour codes that are not supported yet.', disabled: true },
+  { value: 'LW', label: 'Hardcover, linen wrap with dust jacket', hint: 'Cloth-bound hardcover with a dust jacket and optional foil stamp on the spine. 24 to 800 pages; available in Digest 5.5 × 8.5, A5 5.83 × 8.27, US Trade 6 × 9, Royal 6.14 × 9.21, A4 portrait and US Letter portrait.' },
   { value: 'PB', label: 'Softcover, perfect bound', hint: 'Glued paperback.' },
   { value: 'CO', label: 'Coil bound', hint: 'Lies flat; the spine is a coil.' },
   { value: 'SS', label: 'Saddle stitch', hint: 'Stapled booklet; short books only.' },
+];
+const LINEN_COLORS: Array<{ value: LuluLinenColor; label: string }> = [
+  { value: 'N', label: 'Navy' },
+  { value: 'G', label: 'Gray' },
+  { value: 'R', label: 'Red' },
+  { value: 'B', label: 'Black' },
+  { value: 'T', label: 'Tan' },
+  { value: 'F', label: 'Forest' },
+];
+const FOIL_COLORS: Array<{ value: LuluFoilColor; label: string }> = [
+  { value: 'G', label: 'Gold' },
+  { value: 'B', label: 'Black' },
+  { value: 'W', label: 'White' },
 ];
 const PAPERS: Array<{ value: LuluPaper; label: string }> = [
   { value: '080CW444', label: '80# coated white (photo paper)' },
@@ -52,12 +64,22 @@ function ProductPicker({ book }: { book: Book }) {
   const dirty = JSON.stringify(product) !== JSON.stringify(book.luluProduct);
   const podId = format?.luluTrim ? luluPodPackageId(format, product) : '';
   const pages = book.pages.length;
+  const linenSupported = format ? luluBindingAvailable(format, 'LW') : false;
+  const bindingOptions: Array<{ value: LuluBinding; label: string; hint: string; disabled?: boolean }> = BINDINGS.map((b) =>
+    b.value === 'LW' && !linenSupported
+      ? { ...b, disabled: true, hint: 'Linen wrap is not available in this trim size. Choose Digest, A5, US Trade, Royal, A4 portrait or US Letter portrait.' }
+      : { ...b },
+  );
+  const foilIssue = luluFoilStampIssue(product);
+  const foilChars = (product.foilTitle?.trim().length ?? 0) + (product.foilAuthor?.trim().length ?? 0);
   const bindingWarning =
-    product.binding === 'CW' && (pages < 24 || pages > 800)
-      ? 'Casewrap hardcovers need 24 to 800 pages.'
+    (product.binding === 'CW' || product.binding === 'LW') && (pages < 24 || pages > 800)
+      ? `${product.binding === 'LW' ? 'Linen wrap' : 'Casewrap'} hardcovers need 24 to 800 pages.`
       : product.binding === 'SS' && pages > 48
         ? 'Saddle stitch is for short booklets; Lulu will refuse this page count.'
-        : undefined;
+        : product.binding === 'LW' && !linenSupported
+          ? 'Linen wrap is not available in this trim size.'
+          : undefined;
   return (
     <section className="card card--pad stack">
       <div className="row row--between">
@@ -67,10 +89,10 @@ function ProductPicker({ book }: { book: Book }) {
         </span>
       </div>
       <div className="form-grid">
-        <Field label="Binding" hint={BINDINGS.find((b) => b.value === product.binding)?.hint}>
+        <Field label="Binding" hint={bindingOptions.find((b) => b.value === product.binding)?.hint}>
           {({ id }) => (
             <Select id={id} value={product.binding} onChange={(e) => setProduct({ ...product, binding: e.target.value as LuluBinding })}>
-              {BINDINGS.map((b) => (
+              {bindingOptions.map((b) => (
                 <option key={b.value} value={b.value} disabled={b.disabled && product.binding !== b.value}>
                   {b.label}
                 </option>
@@ -111,11 +133,61 @@ function ProductPicker({ book }: { book: Book }) {
             </Select>
           )}
         </Field>
+        {product.binding === 'LW' ? (
+          <>
+            <Field label="Linen colour">
+              {({ id }) => (
+                <Select id={id} value={product.linenColor} onChange={(e) => setProduct({ ...product, linenColor: e.target.value as LuluLinenColor })}>
+                  {LINEN_COLORS.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label="Foil colour">
+              {({ id }) => (
+                <Select id={id} value={product.foilColor} onChange={(e) => setProduct({ ...product, foilColor: e.target.value as LuluFoilColor })}>
+                  {FOIL_COLORS.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label="Foil title (optional)" hint="Stamped on the cloth spine under the dust jacket. Leave both text fields blank to omit stamping.">
+              {({ id, describedBy }) => (
+                <TextInput
+                  id={id}
+                  value={product.foilTitle ?? ''}
+                  placeholder={book.title}
+                  maxLength={42}
+                  onChange={(e) => setProduct({ ...product, foilTitle: e.target.value || undefined })}
+                  aria-describedby={describedBy}
+                />
+              )}
+            </Field>
+            <Field label="Foil author (optional)" hint={`${foilChars}/42 characters with the foil title.`}>
+              {({ id, describedBy }) => (
+                <TextInput
+                  id={id}
+                  value={product.foilAuthor ?? ''}
+                  maxLength={42}
+                  onChange={(e) => setProduct({ ...product, foilAuthor: e.target.value || undefined })}
+                  aria-describedby={describedBy}
+                />
+              )}
+            </Field>
+          </>
+        ) : null}
       </div>
       {bindingWarning ? <Note tone="amber">{bindingWarning}</Note> : null}
+      {foilIssue ? <Note tone="error">{foilIssue}</Note> : null}
       {dirty ? (
         <div className="actions">
-          <Button variant="primary" loading={save.isPending} onClick={() => save.mutate({ ...book, luluProduct: product })}>
+          <Button variant="primary" loading={save.isPending} disabled={Boolean(foilIssue) || (product.binding === 'LW' && !linenSupported)} onClick={() => save.mutate({ ...book, luluProduct: product })}>
             Save product
           </Button>
           <Button variant="ghost" onClick={() => setProduct(book.luluProduct)}>
