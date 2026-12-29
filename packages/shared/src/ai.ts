@@ -67,9 +67,10 @@ export type AiUsage = z.infer<typeof AiUsage>;
 
 /** What a finished job did, per kind. */
 export const AiJobResult = z.object({
-  /** captions: captions written / chapter titles written / slots skipped because the user had typed there. */
+  /** captions: captions written / chapter titles and chapter texts written / slots skipped because the user had typed there. */
   captions: z.number().int().nonnegative().optional(),
   chapterTitles: z.number().int().nonnegative().optional(),
+  chapterTexts: z.number().int().nonnegative().optional(),
   skipped: z.number().int().nonnegative().optional(),
   /** bursts: clusters asked about / winners changed; `skipped` counts bursts the user decided while the job ran. */
   clusters: z.number().int().nonnegative().optional(),
@@ -131,7 +132,14 @@ export type ForewordInput = z.infer<typeof ForewordInput>;
 
 export const CaptionAnswer = z.object({
   captions: z.array(z.object({ page: z.number().int().nonnegative(), caption: z.string().max(200) })),
-  chapters: z.array(z.object({ id: z.string(), title: z.string().max(60) })),
+  chapters: z.array(
+    z.object({
+      id: z.string(),
+      title: z.string().max(60),
+      /** Short chapter introduction for the chapter title page (2-3 sentences). */
+      text: z.string().max(360),
+    }),
+  ),
 });
 export type CaptionAnswer = z.infer<typeof CaptionAnswer>;
 

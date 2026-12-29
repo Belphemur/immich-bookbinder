@@ -146,7 +146,7 @@ describe('Claude features against the fakes', () => {
     expect(claude.requests.at(-1)?.model).toBe('claude-sonnet-5-6');
   });
 
-  it('writes captions and chapter titles only where nothing was typed, sending thumbnails only', async () => {
+  it('writes captions, chapter titles and chapter texts only where nothing was typed, sending thumbnails only', async () => {
     // Selection first (clusters for the burst test), then the layout.
     const run = await t.app.inject({ method: 'POST', url: `/api/books/${bookId}/selection/runs`, headers: { cookie }, payload: {} });
     expect(run.statusCode).toBe(202);
@@ -154,7 +154,7 @@ describe('Claude features against the fakes', () => {
     expect((await job('captions')).statusCode).toBe(409); // no pages yet
     const laid = await t.app.inject({ method: 'POST', url: `/api/books/${bookId}/layout`, headers: { cookie }, payload: {} });
     expect(laid.statusCode).toBe(200);
-    // The user types one caption and one chapter title; those must survive.
+    // The user types one caption, one chapter title and one chapter text; those must survive.
     const before = await book();
     const captioned = before.pages.find((p) => p.templateId === 'one-up-matted' || p.templateId === 'hero-strip');
     const chapterPage = before.pages.find((p) => p.templateId === 'chapter-title');
@@ -162,7 +162,13 @@ describe('Claude features against the fakes', () => {
     expect(chapterPage).toBeDefined();
     const typed: Book = {
       ...before,
-      pages: before.pages.map((p) => (p === captioned ? { ...p, slots: [...p.slots, { slotId: 'cap', text: 'My own words' }] } : p === chapterPage ? { ...p, slots: [{ slotId: 'title', text: 'My chapter' }] } : p)),
+      pages: before.pages.map((p) =>
+        p === captioned
+          ? { ...p, slots: [...p.slots, { slotId: 'cap', text: 'My own words' }] }
+          : p === chapterPage
+            ? { ...p, slots: [{ slotId: 'title', text: 'My chapter' }, { slotId: 'body', text: 'My own chapter text' }] }
+            : p,
+      ),
     };
     expect((await t.app.inject({ method: 'PUT', url: `/api/books/${bookId}`, headers: { cookie }, payload: typed })).statusCode).toBe(200);
 
@@ -175,7 +181,7 @@ describe('Claude features against the fakes', () => {
     const [done] = await jobs();
     expect(done).toMatchObject({ kind: 'captions', status: 'done', model: 'claude-sonnet-5-6' });
     expect(done!.result!.captions).toBeGreaterThan(0);
-    expect(done!.result!.skipped).toBe(2); // the typed caption and the typed chapter title
+    expect(done!.result!.skipped).toBe(3); // the typed caption, chapter title and chapter text
     expect(done!.usage!.requests).toBeGreaterThan(0);
     expect(done!.usage!.costUsd).toBeGreaterThan(0);
     // Thumbnails only: every image is small.
@@ -186,12 +192,18 @@ describe('Claude features against the fakes', () => {
     const after = await book();
     const mine = after.pages.find((p) => p.id === captioned!.id)!;
     expect(mine.slots.find((s) => s.slotId === 'cap')?.text).toBe('My own words');
-    expect(after.pages.find((p) => p.id === chapterPage!.id)!.slots.find((s) => s.slotId === 'title')?.text).toBe('My chapter');
+    const keptChapter = after.pages.find((p) => p.id === chapterPage!.id)!;
+    expect(keptChapter.slots.find((s) => s.slotId === 'title')?.text).toBe('My chapter');
+    expect(keptChapter.slots.find((s) => s.slotId === 'body')?.text).toBe('My own chapter text');
     const written = after.pages.filter((p) => p.id !== captioned!.id && p.slots.some((s) => s.slotId === 'cap' && s.text?.startsWith('A moment on page')));
     expect(written.length).toBe(done!.result!.captions);
     const otherChapters = after.pages.filter((p) => p.templateId === 'chapter-title' && p.id !== chapterPage!.id);
-    for (const p of otherChapters) expect(p.slots.find((s) => s.slotId === 'title')?.text).toMatch(/^Days in /);
+    for (const p of otherChapters) {
+      expect(p.slots.find((s) => s.slotId === 'title')?.text).toMatch(/^Days in /);
+      expect(p.slots.find((s) => s.slotId === 'body')?.text).toMatch(/^A short chapter about /);
+    }
     expect(done!.result!.chapterTitles).toBe(otherChapters.length);
+    expect(done!.result!.chapterTexts).toBe(otherChapters.length);
     expect(after.updatedAt > typed.updatedAt).toBe(true);
   });
 

@@ -59,7 +59,7 @@ function answerFor(task: FakeClaudeRequest['task'], text: string): unknown {
       const chapters = [...text.matchAll(/^Chapter ([^\s:]+):/gm)].map((m) => m[1]!);
       return {
         captions: pages.map((page) => ({ page, caption: `A moment on page ${page + 1}` })),
-        chapters: chapters.map((id) => ({ id, title: `Days in ${id}` })),
+        chapters: chapters.map((id) => ({ id, title: `Days in ${id}`, text: `A short chapter about ${id}.` })),
       };
     }
     case 'bursts':

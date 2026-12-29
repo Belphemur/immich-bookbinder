@@ -14,7 +14,7 @@ each feature is a button on the book page that starts one job.
 
 | Job | Sent to the API | Never sent |
 |---|---|---|
-| Captions & chapter titles | Up to three **thumbnails** per page (Immich `thumbnail` size, re-encoded to at most 320 px on the long edge, JPEG q72), the page number, the capture date, the place name (city, country) from Immich's reverse geocoding, any Immich description on those photos, the book title, and the chapter titles/subtitles/photo counts | Originals, previews, file names, people's names, GPS coordinates |
+| Captions, chapter titles & chapter texts | Up to three **thumbnails** per page (Immich `thumbnail` size, re-encoded to at most 320 px on the long edge, JPEG q72), the page number, the capture date, the place name (city, country) from Immich's reverse geocoding, any Immich description on those photos, the book title, and the chapter titles/subtitles/photo counts | Originals, previews, file names, people's names, GPS coordinates |
 | Best of burst | The same thumbnails for every frame of a burst of three or more, with the capture time of day | As above |
 | Foreword | Text only: title, subtitle, date range, number of photographs, up to twelve place names, chapter titles | Any image |
 | Test key | One tiny text request | Anything about your library |
@@ -32,12 +32,14 @@ invoice is what counts.
 
 ## What each job changes
 
-- **Captions & chapter titles** writes one caption per page whose template has a caption line
-  (`one-up-matted`, `hero-strip`, `contact-sheet`; grids have none by design) and a title for
-  every chapter opener, **only where you typed nothing**. A caption or chapter title you typed is
-  kept and counted as "skipped". Pages are processed eight at a time and saved after every batch,
-  so a failure half-way keeps what was written. Everything lands as slot text, so the editor shows
-  it exactly like typed text and re-layout drops it like any other page edit.
+- **Captions, chapter titles & chapter texts** writes one caption per page whose template has a
+  caption line (`one-up-matted`, `hero-strip`, `contact-sheet`; grids have none by design), plus a
+  title and a short chapter introduction (two or three sentences, at most 360 characters, shown in
+  the chapter title page's `body` slot) for every chapter opener, **only where you typed nothing**.
+  A caption, chapter title or chapter text you typed is kept and counted as "skipped". Pages are
+  processed eight at a time and saved after every batch, so a failure half-way keeps what was
+  written. Everything lands as slot text, so the editor shows it exactly like typed text and
+  re-layout drops it like any other page edit.
 - **Best of burst** asks, for every burst of three or more near-duplicates that the engine decided
   on its own (no keep/remove of yours inside it), which frame belongs in the book. When Claude
   disagrees with the engine, the two frames swap places (rank and decision) and both carry an `ai`

@@ -6,7 +6,7 @@ import { useAiJobs, useSelection, useSettings, useStartAiJob } from '../lib/quer
 import { errorMessage } from '../lib/api.ts';
 import { formatDateTime, formatNumber } from '../lib/format.ts';
 
-const KIND_LABELS: Record<AiJobKind, string> = { captions: 'Captions & chapter titles', bursts: 'Best of burst', foreword: 'Foreword' };
+const KIND_LABELS: Record<AiJobKind, string> = { captions: 'Captions, titles & chapter text', bursts: 'Best of burst', foreword: 'Foreword' };
 
 /** "$0.0123" with enough digits to show cents of a cent. */
 export function formatUsd(v: number): string {
@@ -18,8 +18,10 @@ function describe(job: AiJob): string {
   if (job.status === 'error') return job.error ?? 'failed';
   if (job.status !== 'done' || !r) return job.status === 'running' ? `${job.done}/${job.total}` : job.status;
   switch (job.kind) {
-    case 'captions':
-      return `${formatNumber(r.captions)} caption${r.captions === 1 ? '' : 's'}, ${formatNumber(r.chapterTitles)} chapter title${r.chapterTitles === 1 ? '' : 's'}${r.skipped ? `, ${r.skipped} skipped (typed by you)` : ''}`;
+    case 'captions': {
+      const texts = r.chapterTexts ?? 0;
+      return `${formatNumber(r.captions)} caption${r.captions === 1 ? '' : 's'}, ${formatNumber(r.chapterTitles)} chapter title${r.chapterTitles === 1 ? '' : 's'}${texts > 0 ? `, ${formatNumber(texts)} chapter text${texts === 1 ? '' : 's'}` : ''}${r.skipped ? `, ${r.skipped} skipped (typed by you)` : ''}`;
+    }
     case 'bursts':
       return `${formatNumber(r.clusters)} burst${r.clusters === 1 ? '' : 's'} judged, ${formatNumber(r.changed)} changed${r.skipped ? `, ${r.skipped} left alone (you decided ${r.skipped === 1 ? 'it' : 'them'} meanwhile)` : ''}`;
     default:
@@ -65,7 +67,7 @@ export function AiCard({ book, disabled }: { book: Book; disabled: boolean }) {
       </div>
       {!ready && settings.isSuccess ? (
         <div className="muted small">
-          Optional captions, chapter titles, burst picks and a foreword, written by your AI provider with your own API key. Only small thumbnails, dates and places
+          Optional captions, chapter titles and short chapter text, burst picks and a foreword, written by your AI provider with your own API key. Only small thumbnails, dates and places
           are sent. <Link to="/settings">Turn it on in Settings.</Link>
         </div>
       ) : (
@@ -75,8 +77,8 @@ export function AiCard({ book, disabled }: { book: Book; disabled: boolean }) {
         </div>
       )}
       <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
-        <Button size="sm" icon="edit" onClick={() => run('captions')} disabled={!ready || disabled || busy} title={disabled ? 'Lay out the book first' : 'One caption per page with a caption slot, plus chapter titles'}>
-          Captions & titles
+        <Button size="sm" icon="edit" onClick={() => run('captions')} disabled={!ready || disabled || busy} title={disabled ? 'Lay out the book first' : 'One caption per page with a caption slot, plus chapter titles and short chapter text on every opener'}>
+          Captions, titles &amp; texts
         </Button>
         <Button size="sm" icon="grid" onClick={() => run('bursts')} disabled={!ready || busy || burstCount === 0} title={burstCount === 0 ? 'No bursts of three or more frames in the selection' : `Judge ${burstCount} burst${burstCount === 1 ? '' : 's'} of three or more frames`}>
           Best of burst{burstCount > 0 ? ` (${burstCount})` : ''}

@@ -60,7 +60,7 @@ const THUMBS_PER_PAGE = 3;
 /** Bursts with fewer frames than this are left to the scoring engine. */
 export const MIN_BURST_FRAMES = 3;
 
-const CAPTION_SYSTEM = `You write captions for a printed photo book. For every page listed you get up to three of its photos (small thumbnails), the capture date and the place. Write one short caption per page: a natural sentence of at most 90 characters, present tense, no hashtags, no emoji, no quotation marks, no camera talk, nothing about image quality. Name places and moments, not people's appearance. If chapters are listed, propose an evocative title of at most five words for each (a place name is fine); do not invent facts.`;
+const CAPTION_SYSTEM = `You write captions for a printed photo book. For every page listed you get up to three of its photos (small thumbnails), the capture date and the place. Write one short caption per page: a natural sentence of at most 90 characters, present tense, no hashtags, no emoji, no quotation marks, no camera talk, nothing about image quality. Name places and moments, not people's appearance. If chapters are listed, for each propose an evocative title of at most five words (a place name is fine) and a short chapter introduction of two or three sentences, at most 360 characters, present or past tense, no hashtags, no emoji, no quotation marks, no camera talk, nothing about image quality; use only the chapter title, dates, places and photograph count given, and do not invent facts. Put the title in "title" and the introduction in "text".`;
 
 const BURST_SYSTEM = `You judge which frame of a burst of near-identical photos belongs in a printed photo book. Prefer open eyes, natural expressions, sharp subjects, good timing and a clean composition. Answer with the 0-based index of the best frame in the order given and one short reason.`;
 
@@ -247,14 +247,19 @@ export class AiService {
       const typed = p.slots.find((s) => s.slotId === slotId)?.text;
       return typed === undefined && effectivePhotoSlots(p.templateId, p.slots).some((s) => s.content?.assetId);
     });
-    const chapterPages = book.pages.filter((p) => p.templateId === CHAPTER_TITLE_TEMPLATE_ID && p.chapterId && p.slots.find((s) => s.slotId === 'title')?.text === undefined);
-    const chapters = book.chapters.filter((c) => chapterPages.some((p) => p.chapterId === c.id));
-    // Typed captions and typed chapter titles are kept and counted as skipped.
+    const chapterPages = book.pages.filter((p) => p.templateId === CHAPTER_TITLE_TEMPLATE_ID && p.chapterId);
+    const hasSlotText = (p: Page, slotId: string): boolean => p.slots.find((s) => s.slotId === slotId)?.text !== undefined;
+    const chapters = book.chapters.filter((c) =>
+      chapterPages.some((p) => p.chapterId === c.id && (!hasSlotText(p, 'title') || !hasSlotText(p, 'body'))),
+    );
+    // Typed captions, chapter titles and chapter texts are kept and counted as skipped.
     const skipped =
       book.pages.filter((p) => captionSlotOf(p) && !targets.includes(p) && p.slots.some((s) => s.slotId === captionSlotOf(p) && s.text !== undefined)).length +
-      book.pages.filter((p) => p.templateId === CHAPTER_TITLE_TEMPLATE_ID && p.chapterId && p.slots.find((s) => s.slotId === 'title')?.text !== undefined).length;
+      chapterPages.filter((p) => hasSlotText(p, 'title')).length +
+      chapterPages.filter((p) => hasSlotText(p, 'body')).length;
     let written = 0;
     let titles = 0;
+    let texts = 0;
     ctx.progress(0, targets.length);
     for (let i = 0; i < targets.length || (i === 0 && chapters.length > 0); i += CAPTION_BATCH) {
       const batch = targets.slice(i, i + CAPTION_BATCH);
@@ -290,12 +295,20 @@ export class AiService {
         batchWritten.push({ id: p.id, index: p.index, templateId: p.templateId, slots: [{ slotId, text }] });
       }
       if (i === 0) {
-        const byChapter = new Map(data.chapters.map((c) => [c.id, c.title.trim()]));
+        const byChapter = new Map(data.chapters.map((c) => [c.id, { title: c.title.trim(), text: c.text.trim() }]));
         for (const p of chapterPages) {
-          const title = p.chapterId ? byChapter.get(p.chapterId) : undefined;
-          if (!title) continue;
-          titles++;
-          batchWritten.push({ id: p.id, index: p.index, templateId: p.templateId, slots: [{ slotId: 'title', text: title }] });
+          const answer = p.chapterId ? byChapter.get(p.chapterId) : undefined;
+          if (!answer) continue;
+          const slots: SlotContent[] = [];
+          if (!hasSlotText(p, 'title') && answer.title) {
+            titles++;
+            slots.push({ slotId: 'title', text: answer.title });
+          }
+          if (!hasSlotText(p, 'body') && answer.text) {
+            texts++;
+            slots.push({ slotId: 'body', text: answer.text });
+          }
+          if (slots.length > 0) batchWritten.push({ id: p.id, index: p.index, templateId: p.templateId, slots });
         }
       }
       ctx.progress(Math.min(targets.length, i + batch.length), targets.length);
@@ -304,7 +317,7 @@ export class AiService {
       if (!latest) throw new Error('Book was deleted');
       if (batchWritten.length > 0) this.deps.books.save({ ...latest, pages: mergeSlotTexts(latest.pages, batchWritten) });
     }
-    return { captions: written, chapterTitles: titles, skipped };
+    return { captions: written, chapterTitles: titles, chapterTexts: texts, skipped };
   }
 
   /* ---------- Best of burst ---------- */
