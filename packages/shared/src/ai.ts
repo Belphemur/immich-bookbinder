@@ -97,12 +97,22 @@ export const AiJob = z.object({
 });
 export type AiJob = z.infer<typeof AiJob>;
 
+/** API dialect an AI provider speaks. */
+export const AiProtocol = z.enum(['anthropic', 'openai']);
+export type AiProtocol = z.infer<typeof AiProtocol>;
+
 /** `PUT /api/settings/ai`. The key is optional (keeps the stored one) and never shown again. */
 export const AiSettingsInput = z.object({
   enabled: z.boolean(),
   /** Absent keeps the stored key; empty removes it. */
   apiKey: z.string().max(500).optional(),
-  model: z.string().min(1).max(100).optional(),
+  model: z.string().min(1).max(200).optional(),
+  /** API dialect: Anthropic Messages or OpenAI chat completions (default anthropic). */
+  protocol: AiProtocol.optional(),
+  /** Provider base URL; absent keeps it, empty resets to the provider default. */
+  baseUrl: z.string().max(500).optional(),
+  /** Extra HTTP headers (e.g. x-opencode-session); absent keeps them, an empty object clears them. */
+  headers: z.record(z.string().min(1).max(128), z.string().max(2000)).optional(),
 });
 export type AiSettingsInput = z.infer<typeof AiSettingsInput>;
 

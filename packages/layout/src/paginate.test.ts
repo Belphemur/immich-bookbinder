@@ -48,14 +48,27 @@ describe('assignPhotos / chooseTemplate', () => {
     expect(new Set(slots.map((s) => s.assetId))).toEqual(new Set(['sq', 'wide', 'mid']));
   });
 
+  it('offers portrait templates for single, paired, trio and mixed portrait/square pages', () => {
+    const candidates = DEFAULT_BODY_TEMPLATES.map((id) => getTemplate(id));
+    const square = FORMAT_PRESETS['lulu-square-8.5']!;
+    const cewe = FORMAT_PRESETS['cewe-alb17']!;
+    expect(['one-up-portrait', 'two-up-portraits', 'three-up-portraits', 'three-up-portrait-row', 'portrait-with-squares', 'portraits-and-squares'].every((id) => DEFAULT_BODY_TEMPLATES.includes(id))).toBe(true);
+    expect(chooseTemplate([{ id: 'p', ratio: 0.667 }], candidates, undefined, square)?.template.id).toBe('one-up-portrait');
+    expect(chooseTemplate([{ id: 'p', ratio: 0.667 }], candidates, undefined, cewe)?.template.id).toBe('one-up-portrait');
+    expect(chooseTemplate([{ id: 'a', ratio: 0.667 }, { id: 'b', ratio: 0.75 }], candidates, undefined, square)?.template.id).toBe('two-up-portraits');
+    expect(chooseTemplate([{ id: 'a', ratio: 0.667 }, { id: 'b', ratio: 0.667 }, { id: 'c', ratio: 0.667 }], candidates, undefined, square)?.template.id).toBe('three-up-portraits');
+    expect(chooseTemplate([{ id: 'p', ratio: 0.667 }, { id: 's1', ratio: 1 }, { id: 's2', ratio: 1 }], candidates, undefined, square)?.template.id).toBe('portrait-with-squares');
+    expect(chooseTemplate([{ id: 'p1', ratio: 0.667 }, { id: 'p2', ratio: 0.667 }, { id: 's1', ratio: 1 }, { id: 's2', ratio: 1 }], candidates, undefined, square)?.template.id).toBe('portraits-and-squares');
+  });
+
   it('rejects a photo count that does not match the template', () => {
     expect(() => assignPhotos(getTemplate('two-up'), [{ id: 'x', ratio: 1 }])).toThrow(/holds 2 photos/);
   });
 
-  it('prefers full bleed for a wide single photo and matted for a portrait', () => {
+  it('prefers full bleed for a wide single photo and portrait templates for a portrait', () => {
     const candidates = DEFAULT_BODY_TEMPLATES.map((id) => getTemplate(id));
     expect(chooseTemplate([{ id: 'w', ratio: 1.78 }], candidates)?.template.id).toBe('one-up-full-bleed');
-    expect(chooseTemplate([{ id: 'p', ratio: 0.667 }], candidates)?.template.id).toBe('one-up-full-bleed');
+    expect(chooseTemplate([{ id: 'p', ratio: 0.667 }], candidates)?.template.id).toBe('one-up-portrait');
     // 3:2 fits both; the variety penalty flips the choice when the previous page used full bleed.
     const first = chooseTemplate([{ id: 'l', ratio: 1.5 }], candidates)?.template.id;
     const next = chooseTemplate([{ id: 'l', ratio: 1.5 }], candidates, first)?.template.id;
@@ -164,8 +177,10 @@ describe('editing helpers', () => {
 
   it('lists templates for a photo count sorted by fit', () => {
     const list = templatesForPhotos([{ id: 'x', ratio: 0.667 }]);
-    expect(list.map((l) => l.template.id)).toEqual(['one-up-full-bleed', 'one-up-matted']);
-    expect(templatesForPhotos([{ id: 'x', ratio: 1 }, { id: 'y', ratio: 1 }, { id: 'z', ratio: 1 }, { id: 'w', ratio: 1 }]).map((l) => l.template.id)).toEqual(['four-up-grid', 'hero-strip']);
+    expect(list.map((l) => l.template.id)).toEqual(['one-up-portrait', 'one-up-full-bleed', 'one-up-matted']);
+    const four = templatesForPhotos([{ id: 'x', ratio: 1 }, { id: 'y', ratio: 1 }, { id: 'z', ratio: 1 }, { id: 'w', ratio: 1 }]);
+    expect(four[0]!.template.id).toBe('four-up-grid');
+    expect(four.map((l) => l.template.id)).toContain('hero-strip');
   });
 
   it('reindexes pages after reordering', () => {

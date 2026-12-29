@@ -361,4 +361,15 @@ describe('buildSelection', () => {
     expect(r.summary.picked).toBe(15);
     expect(r.summary.clusters).toBe(0);
   });
+
+  it('uses an explicit photo count from the rules over the page-derived target', () => {
+    const openRules = { ...rules, collapseNearDuplicates: false, skipBlurry: false };
+    const r = buildSelection(inputs, { rules: { ...openRules, targetPhotos: 4 } });
+    expect(r.summary.targetPhotos).toBe(4);
+    expect(r.summary.picked).toBe(4);
+    // An explicit call-level target still wins over the rules (used by tests and the preliminary pass).
+    const r2 = buildSelection(inputs, { rules: { ...openRules, targetPhotos: 4 }, targetPhotos: 7 });
+    expect(r2.summary.targetPhotos).toBe(7);
+    expect(r2.summary.picked).toBe(7);
+  });
 });

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
-import { WEIGHT_PRESETS, isPicked, presetFor, type BookAsset, type Candidate, type ChapterMode, type ChapterSummary, type Reason, type ScoringWeights, type SelectionRules, type SelectionRun } from '@bookbinder/shared';
+import { WEIGHT_PRESETS, isPicked, presetFor, type BookAsset, type Candidate, type ChapterMode, type ChapterSummary, type DayGrouping, type Reason, type ScoringWeights, type SelectionRules, type SelectionRun } from '@bookbinder/shared';
 import { PageHeader } from '../components/Shell.tsx';
 import { Icon } from '../components/Icon.tsx';
 import type { IconName } from '../components/Icon.tsx';
-import { Button, Chip, Note, Select, Skeleton } from '../components/ui.tsx';
+import { Button, Chip, Note, Select, Skeleton, TextInput } from '../components/ui.tsx';
 import { isActiveRun, keys, useBook, useBookAssets, useLayoutBook, useRevertBurst, useSelection, useSetDecisions, useSettings, useStartSelection } from '../lib/queries.ts';
 import { errorMessage, isApiError, thumbnailUrl } from '../lib/api.ts';
 import { formatNumber, pluralize } from '../lib/format.ts';
@@ -63,8 +63,16 @@ const REASON_ICONS: Record<Reason['kind'], IconName> = {
 const CHAPTER_MODES: Array<{ id: ChapterMode; name: string; hint: string }> = [
   { id: 'auto', name: 'By place (automatic)', hint: 'One chapter per run of a city or region; none when the whole book is one place.' },
   { id: 'places', name: 'By place', hint: 'Same as automatic.' },
-  { id: 'days', name: 'By day', hint: 'One chapter per day or run of days.' },
+  { id: 'days', name: 'By day / period', hint: 'One chapter per day or run of days, grouped by the period below.' },
   { id: 'none', name: 'No chapters', hint: 'A continuous book after the title page.' },
+];
+
+const DAY_GROUPINGS: Array<{ id: DayGrouping; name: string; hint: string }> = [
+  { id: 'day', name: 'Every day', hint: 'One chapter per calendar day (or a merged run of days).' },
+  { id: 'week', name: 'Every week (7 days)', hint: 'Weeks counted from the first photo.' },
+  { id: 'days30', name: 'Every 30 days (baby months)', hint: '30-day months counted from the first photo, e.g. Month 1, Month 2.' },
+  { id: 'month', name: 'Calendar month', hint: 'One chapter per calendar month, e.g. May 2026.' },
+  { id: 'custom', name: 'Custom period', hint: 'Group days in buckets of the number of days you set.' },
 ];
 
 type GroupBy = 'chapter' | 'day';
@@ -237,7 +245,7 @@ function Detail({
   onSelect: (id: string) => void;
   onDecide: (decision: 'user-in' | 'user-out' | 'auto') => void;
   onSwap: (winnerId: string) => void;
-  /** Undo Claude's burst pick (M7); present when the candidate carries one. */
+  /** Undo the AI provider's burst pick (M7); present when the candidate carries one. */
   onRevertAi?: (() => void) | undefined;
 }) {
   const picked = isPicked(c);
@@ -307,7 +315,7 @@ function Detail({
                   <>
                     {' · '}
                     <button type="button" className="linkish" onClick={onRevertAi} disabled={busy}>
-                      Undo Claude&apos;s pick
+                      Undo AI&apos;s pick
                     </button>
                   </>
                 ) : null}
@@ -606,6 +614,30 @@ export function ReviewPage() {
                 ))}
               </div>
               <div className="stack" style={{ gap: 8 }}>
+                <div className="label">Photos in the book</div>
+                <TextInput
+                  type="number"
+                  min={1}
+                  max={5000}
+                  step={1}
+                  placeholder={`Automatic (about ${formatNumber(summary?.targetPhotos ?? 0)})`}
+                  value={rules.targetPhotos ?? ''}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    if (!raw) {
+                      const next = { ...rules };
+                      delete next.targetPhotos;
+                      updateRules(next);
+                      return;
+                    }
+                    const n = Math.floor(Number(raw));
+                    if (Number.isFinite(n) && n >= 1) updateRules({ ...rules, targetPhotos: Math.min(5000, n) });
+                  }}
+                  aria-label="Number of photos in the book"
+                />
+                <div className="muted small">Leave empty for the automatic target; set a number to pick exactly that many photos.</div>
+              </div>
+              <div className="stack" style={{ gap: 8 }}>
                 <div className="label">Chapters</div>
                 <Select value={rules.chapters} onChange={(e) => updateRules({ ...rules, chapters: e.target.value as ChapterMode })} aria-label="Chapter mode">
                   {CHAPTER_MODES.map((m) => (
@@ -614,6 +646,35 @@ export function ReviewPage() {
                     </option>
                   ))}
                 </Select>
+                {rules.chapters === 'days' ? (
+                  <>
+                    <Select
+                      value={rules.dayGrouping}
+                      onChange={(e) => updateRules({ ...rules, dayGrouping: e.target.value as DayGrouping })}
+                      aria-label="Day grouping"
+                    >
+                      {DAY_GROUPINGS.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name}
+                        </option>
+                      ))}
+                    </Select>
+                    {rules.dayGrouping === 'custom' ? (
+                      <TextInput
+                        type="number"
+                        min={2}
+                        max={3650}
+                        step={1}
+                        value={rules.dayGroupingDays}
+                        onChange={(e) => {
+                          const n = Math.floor(Number(e.target.value));
+                          if (Number.isFinite(n) && n >= 2) updateRules({ ...rules, dayGroupingDays: Math.min(3650, n) });
+                        }}
+                        aria-label="Days per chapter"
+                      />
+                    ) : null}
+                  </>
+                ) : null}
                 {hasChapters ? (
                   <div className="rchapters" role="group" aria-label="Chapters">
                     {chapters.map((ch) => {
@@ -630,7 +691,11 @@ export function ReviewPage() {
                     })}
                   </div>
                 ) : (
-                  <div className="muted small">{CHAPTER_MODES.find((m) => m.id === rules.chapters)?.hint}</div>
+                  <div className="muted small">
+                    {rules.chapters === 'days'
+                      ? DAY_GROUPINGS.find((g) => g.id === rules.dayGrouping)?.hint
+                      : CHAPTER_MODES.find((m) => m.id === rules.chapters)?.hint}
+                  </div>
                 )}
                 {rules.chapters !== 'none' ? (
                   <Toggle name="Map of the chapter's photos on each opener" checked={rules.chapterMaps} onChange={(v) => updateRules({ ...rules, chapterMaps: v })} />
@@ -672,7 +737,7 @@ export function ReviewPage() {
                 </div>
               ) : null}
               <div className="muted small" style={{ lineHeight: 1.5 }}>
-                Target: about {formatNumber(summary?.targetPhotos)} photos for {rules.targetPages} pages{hasChapters ? ` with ${pluralize(chapters.length, 'chapter')}` : ''}. Changes re-run the picker; your own keeps and removals stay.
+                Target: {rules.targetPhotos ? 'exactly' : 'about'} {formatNumber(summary?.targetPhotos)} photos for {rules.targetPages} pages{hasChapters ? ` with ${pluralize(chapters.length, 'chapter')}` : ''}. Changes re-run the picker; your own keeps and removals stay.
               </div>
             </>
           ) : null}

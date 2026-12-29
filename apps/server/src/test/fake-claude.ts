@@ -1,4 +1,4 @@
-import Fastify from 'fastify';
+import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 
 /**
  * A stand-in for the Anthropic Messages API (M7 tests and local development): answers
@@ -18,6 +18,10 @@ export interface FakeClaudeRequest {
   imageBytes: number[];
   /** Name of the top-level schema property that identified the task. */
   task: 'captions' | 'bursts' | 'foreword' | 'text';
+  /** Which API dialect the request used. */
+  protocol?: 'anthropic' | 'openai';
+  /** Request headers, lowercased. */
+  headers?: Record<string, string>;
 }
 
 export interface FakeClaude {
@@ -93,9 +97,22 @@ export async function startFakeClaude(opts: { port?: number; host?: string } = {
         }
     }
     const props = body.output_config?.format?.schema?.properties ?? {};
-    const task: FakeClaudeRequest['task'] = 'captions' in props ? 'captions' : 'best' in props ? 'bursts' : 'foreword' in props ? 'foreword' : 'text';
     const text = texts.join('\n');
-    requests.push({ model: body.model, text, imageBytes, task });
+    const task: FakeClaudeRequest['task'] =
+      'captions' in props
+        ? 'captions'
+        : 'best' in props
+          ? 'bursts'
+          : 'foreword' in props
+            ? 'foreword'
+            : /frames of one burst/.test(text)
+              ? 'bursts'
+              : /^Title: /m.test(text) || /"foreword"/.test(text)
+                ? 'foreword'
+                : /^Page \d+:/m.test(text) || /^Book: /m.test(text)
+                  ? 'captions'
+                  : 'text';
+    requests.push({ model: body.model, text, imageBytes, task, protocol: 'anthropic', headers: Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, String(v)])) });
     const answer = answerFor(task, text);
     const out = typeof answer === 'string' ? answer : JSON.stringify(answer);
     const system = typeof body.system === 'string' ? body.system : (body.system ?? []).map((s) => s.text).join('\n');
@@ -111,6 +128,58 @@ export async function startFakeClaude(opts: { port?: number; host?: string } = {
       usage: { input_tokens: inputTokens, output_tokens: tokensOf(out), cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
     };
   });
+
+  // OpenAI-compatible chat completions: used by the "any provider" tests.
+  type ChatBody = { model: string; messages: Array<{ role: string; content: string | Array<{ type?: string; text?: string; image_url?: { url?: string } }> }> };
+  const chatHandler = async (req: FastifyRequest<{ Body: ChatBody }>, reply: FastifyReply) => {
+      const key = req.headers.authorization?.replace(/^Bearer\s+/i, '');
+      if (key === 'bad-key') return reply.code(401).send({ error: { message: 'invalid api key' } });
+      if (failNext.count > 0) {
+        failNext.count--;
+        return reply.code(failNext.status).send({ error: { message: `fake failure ${failNext.status}` } });
+      }
+      const body = req.body;
+      const texts: string[] = [];
+      const imageBytes: number[] = [];
+      for (const m of body.messages) {
+        if (typeof m.content === 'string') texts.push(m.content);
+        else
+          for (const part of m.content) {
+            if (part.type === 'text' && part.text) texts.push(part.text);
+            const url = part.image_url?.url;
+            const base64 = url?.startsWith('data:image/') ? url.slice(url.indexOf(',') + 1) : '';
+            if (base64) imageBytes.push(Math.floor((base64.length * 3) / 4));
+          }
+      }
+      const text = texts.join('\n');
+      const task: FakeClaudeRequest['task'] = /frames of one burst/.test(text)
+        ? 'bursts'
+        : /^Title: /m.test(text) || /"foreword"/.test(text)
+          ? 'foreword'
+          : /^Page \d+:/m.test(text) || /^Book: /m.test(text)
+            ? 'captions'
+            : 'text';
+      requests.push({
+        model: body.model,
+        text,
+        imageBytes,
+        task,
+        protocol: 'openai',
+        headers: Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, String(v)])),
+      });
+      const answer = answerFor(task, text);
+      const out = typeof answer === 'string' ? answer : JSON.stringify(answer);
+      const inputTokens = texts.reduce((n, t) => n + tokensOf(t), 0) + imageBytes.length * 1200;
+      return {
+        id: `chatcmpl_${requests.length}`,
+        object: 'chat.completion',
+        model: body.model,
+        choices: [{ index: 0, message: { role: 'assistant', content: out }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: inputTokens, completion_tokens: tokensOf(out), total_tokens: inputTokens + tokensOf(out) },
+      };
+  };
+  app.post<{ Body: ChatBody }>('/chat/completions', chatHandler);
+  app.post<{ Body: ChatBody }>('/v1/chat/completions', chatHandler);
 
   const host = opts.host ?? '127.0.0.1';
   await app.listen({ port: opts.port ?? 0, host });

@@ -8,6 +8,10 @@ import { z } from 'zod';
 export const ChapterMode = z.enum(['auto', 'places', 'days', 'none']);
 export type ChapterMode = z.infer<typeof ChapterMode>;
 
+/** How `mode: 'days'` groups calendar days into chapters. */
+export const DayGrouping = z.enum(['day', 'week', 'month', 'days30', 'custom']);
+export type DayGrouping = z.infer<typeof DayGrouping>;
+
 /** What the planner needs to know about a photo (a subset of BookAsset). */
 export interface ChapterPhoto {
   id: string;
@@ -40,6 +44,10 @@ export interface ChapterOptions {
   targetPages: number;
   /** Photos in a run below this share of the book merge into a neighbour (default 3%). */
   minShare?: number | undefined;
+  /** How `mode: 'days'` groups days (default 'day'). */
+  dayGrouping?: DayGrouping | undefined;
+  /** Days per bucket when `dayGrouping` is 'custom' (default 7). */
+  dayGroupingDays?: number | undefined;
 }
 
 /** Most chapters a book of `targetPages` gets: one per 8 pages, between 1 and 12. */
@@ -325,7 +333,33 @@ export function planChapters(photos: readonly ChapterPhoto[], opts: ChapterOptio
   const minRun = Math.max(3, Math.ceil((opts.minShare ?? 0.03) * n));
   const maxRuns = maxChaptersFor(opts.targetPages);
   const places = placeKeys(sorted);
-  const byDay = (p: ChapterPhoto): string | undefined => dayKeyOf(p.takenAt);
+  const firstDay = sorted.map((p) => dayKeyOf(p.takenAt)).find(Boolean);
+  const firstMs = firstDay
+    ? Date.UTC(Number(firstDay.slice(0, 4)), Number(firstDay.slice(5, 7)) - 1, Number(firstDay.slice(8, 10)))
+    : undefined;
+  const dayNumber = (day: string): number => {
+    if (firstMs === undefined) return 1;
+    const ms =
+      Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10))) - firstMs;
+    return Math.round(ms / 86_400_000) + 1;
+  };
+  const grouping: DayGrouping = opts.mode === 'days' ? (opts.dayGrouping ?? 'day') : 'day';
+  const customDays = Math.max(2, Math.round(opts.dayGroupingDays ?? 7));
+  const interval = grouping === 'week' ? 7 : grouping === 'days30' ? 30 : grouping === 'custom' ? customDays : 1;
+  const bucketOf = (p: ChapterPhoto): number | undefined => {
+    const day = dayKeyOf(p.takenAt);
+    if (!day || firstMs === undefined) return undefined;
+    const ms = Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10))) - firstMs;
+    return Math.floor(Math.round(ms / 86_400_000) / interval);
+  };
+  const byDay = (p: ChapterPhoto): string | undefined => {
+    const day = dayKeyOf(p.takenAt);
+    if (!day) return undefined;
+    if (grouping === 'day') return day;
+    if (grouping === 'month') return day.slice(0, 7);
+    const b = bucketOf(p);
+    return b === undefined ? undefined : `b:${b}`;
+  };
   const byPlace = (p: ChapterPhoto): string | undefined => places.get(p.id);
   const keyOf = opts.mode === 'days' ? byDay : byPlace;
 
@@ -333,13 +367,36 @@ export function planChapters(photos: readonly ChapterPhoto[], opts: ChapterOptio
   if (runs.length < 2) return [];
 
   const countries = new Set(sorted.map((p) => clean(p.country)).filter(Boolean));
-  const firstDay = sorted.map((p) => dayKeyOf(p.takenAt)).find(Boolean);
-  const dayNumber = (day: string): number => {
-    if (!firstDay) return 1;
-    const ms =
-      Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10))) -
-      Date.UTC(Number(firstDay.slice(0, 4)), Number(firstDay.slice(5, 7)) - 1, Number(firstDay.slice(8, 10)));
-    return Math.round(ms / 86_400_000) + 1;
+  const monthLabel = (ym: string): string =>
+    new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${ym}-01T00:00:00Z`));
+  const monthShort = (ym: string): string =>
+    new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' }).format(new Date(`${ym}-01T00:00:00Z`));
+  const monthRange = (a: string, b: string): string => {
+    if (a === b) return monthLabel(a);
+    if (a.slice(0, 4) === b.slice(0, 4)) return `${monthShort(a)} – ${monthLabel(b)}`;
+    return `${monthLabel(a)} – ${monthLabel(b)}`;
+  };
+  const periodTitle = (runPhotos: readonly ChapterPhoto[]): string => {
+    if (grouping === 'day') {
+      const days = [...new Set(runPhotos.map((p) => dayKeyOf(p.takenAt)).filter((d): d is string => Boolean(d)))].sort();
+      const first = days[0];
+      const last = days[days.length - 1];
+      if (!first) return 'Undated';
+      return first === last ? `Day ${dayNumber(first)}` : `Days ${dayNumber(first)}–${dayNumber(last!)}`;
+    }
+    if (grouping === 'month') {
+      const months = [...new Set(runPhotos.map((p) => dayKeyOf(p.takenAt)?.slice(0, 7)).filter((m): m is string => Boolean(m)))].sort();
+      const first = months[0];
+      if (!first) return 'Undated';
+      return monthRange(first, months[months.length - 1]!);
+    }
+    const buckets = runPhotos.map(bucketOf).filter((b): b is number => b !== undefined);
+    if (buckets.length === 0) return 'Undated';
+    const a = Math.min(...buckets);
+    const b = Math.max(...buckets);
+    if (grouping === 'week') return a === b ? `Week ${a + 1}` : `Weeks ${a + 1}–${b + 1}`;
+    if (grouping === 'days30') return a === b ? `Month ${a + 1}` : `Months ${a + 1}–${b + 1}`;
+    return `Days ${a * interval + 1}–${(b + 1) * interval}`;
   };
 
   return runs.map((run, i) => {
@@ -347,14 +404,7 @@ export function planChapters(photos: readonly ChapterPhoto[], opts: ChapterOptio
     const range = formatIsoRange(span.startsAt, span.endsAt);
     const country = mode(run.photos.map((p) => clean(p.country)));
     if (opts.mode === 'days') {
-      const days = [...new Set(run.photos.map(byDay).filter((d): d is string => Boolean(d)))].sort();
-      const first = days[0];
-      const last = days[days.length - 1];
-      const title = !first
-        ? 'Undated'
-        : first === last
-          ? `Day ${dayNumber(first)}`
-          : `Days ${dayNumber(first)}–${dayNumber(last!)}`;
+      const title = periodTitle(run.photos);
       const place = mode(run.photos.map(byPlace));
       return {
         id: `ch${i + 1}`,

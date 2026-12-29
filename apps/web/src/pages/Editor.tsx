@@ -1018,7 +1018,7 @@ function Editor({ book, assets, format, theme }: EditorProps) {
       ) : aiActive ? (
         <div className="editor__banner">
           <Note tone="accent" role="status">
-            Claude is {aiActive.kind === 'captions' ? 'writing captions and chapter titles' : aiActive.kind === 'foreword' ? 'writing the foreword' : 'judging bursts'} for this book; the pages refresh when it finishes. Edits made now will ask you to reload or overwrite.
+            The AI provider is {aiActive.kind === 'captions' ? 'writing captions and chapter titles' : aiActive.kind === 'foreword' ? 'writing the foreword' : 'judging bursts'} for this book; the pages refresh when it finishes. Edits made now will ask you to reload or overwrite.
           </Note>
         </div>
       ) : null}

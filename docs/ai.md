@@ -1,8 +1,13 @@
-# Claude features (optional)
+# AI features (optional)
 
-Everything here is off until you turn it on in **Settings -> Claude** and paste your own Anthropic
-API key. With the switch off the app never contacts Anthropic on its own (the **Test key** button in
-Settings is the one request you can still send by hand). With it on, nothing runs by itself:
+Everything here is off until you turn it on in **Settings -> AI provider** and paste your own API
+key. Any Anthropic-compatible or OpenAI-compatible endpoint works: Anthropic Claude, OpenAI, OpenCode
+Go, or a local server. Pick the API format (`Anthropic-compatible` / `OpenAI-compatible`), an
+optional base URL (for OpenCode Go: `https://opencode.ai/inference/go/anthropic` or
+`https://opencode.ai/inference/go/openai/v1`), a model id and optional extra headers (OpenCode Go
+accepts `x-opencode-session`; opencode.ai endpoints get one generated automatically when no header
+is set). With the switch off the app never contacts the provider on its own (the **Test key** button
+in Settings is the one request you can still send by hand). With it on, nothing runs by itself:
 each feature is a button on the book page that starts one job.
 
 ## What is sent, and when
@@ -18,11 +23,12 @@ The thumbnail path is `ImageStore.aiThumbnail` in `apps/server/src/render/images
 only image producer the AI code can reach, so a larger variant cannot leak by accident. The
 `fake-claude` test records every image's byte size and the test asserts each is well under 60 KB.
 
-The key is stored AES-256-GCM encrypted in the settings table (like the Immich and Lulu secrets)
-and is never returned by the API. The model is selectable (Opus 5.6 by default; Sonnet 5.6 and
-Haiku 5.5 are cheaper; a model saved from an earlier version stays selected and keeps working) and every job records its input/output tokens, the number of requests and an
-estimated cost from Anthropic's list prices. The estimate is informational; the invoice is what
-counts.
+The key, base URL and extra headers are stored encrypted in the settings table (like the Immich and
+Lulu secrets) and are never returned by the API. The model id is free text: Claude models are
+suggested with Anthropic list prices (Opus 5.6 by default), and any other model id the endpoint
+serves can be typed in. Every job records its input/output tokens, the number of requests and an
+estimated cost from the price list (0 for an unpriced model). The estimate is informational; the
+invoice is what counts.
 
 ## What each job changes
 
@@ -46,10 +52,14 @@ by a restart are marked failed.
 
 ## Requests
 
-The server uses the official `@anthropic-ai/sdk` with structured outputs (`output_config.format`)
-so answers are validated JSON, adaptive thinking at low effort (Haiku 4.5 does not take the effort
-setting and runs at its default), a two-minute timeout and two
-retries. Errors are reported on the job (401 = bad key, 429 = rate limited, 529 = overloaded).
+Claude models on Anthropic-compatible endpoints use the official `@anthropic-ai/sdk` with
+structured outputs (`output_config.format`), adaptive thinking at low effort (Haiku 4.5 does not
+take the effort setting and runs at its default), a two-minute timeout and two retries. Other models
+(any non-Claude Anthropic-compatible model, and every OpenAI-compatible endpoint via
+`POST …/chat/completions`) are asked for one JSON object in the prompt (with the JSON Schema) and
+the answer is parsed leniently. Images are sent as base64 JPEG thumbnails either way. Errors are
+reported on the job (401 = bad key, 429 = rate limited, 529 = overloaded); a Claude request that is
+refused for an unsupported structured-output field is retried as prompt JSON automatically.
 
 For development without a key, `apps/server/src/test/fake-claude.ts` answers `POST /v1/messages`
 deterministically; point the server at it with `AI_BASE_URL=http://127.0.0.1:2490` and use any key

@@ -9,7 +9,7 @@ import {
   planChapters,
   type ChapterPhoto,
 } from './chapters.js';
-import { targetPhotosFor } from './book.js';
+import { targetPhotosFor, targetPhotosForRules } from './book.js';
 
 const LISBON = { lat: 38.72, lon: -9.14 };
 const SINTRA = { lat: 38.8, lon: -9.39 };
@@ -67,6 +67,8 @@ describe('geo helpers', () => {
     expect(targetPhotosFor(48)).toBe(129);
     // Three chapters: six opener pages fewer body pages, plus three hero photos.
     expect(targetPhotosFor(48, 3)).toBe(Math.round(40 * 2.8) + 3);
+    expect(targetPhotosForRules({ targetPages: 48, targetPhotos: 25 }, 3)).toBe(25);
+    expect(targetPhotosForRules({ targetPages: 48 }, 3)).toBe(targetPhotosFor(48, 3));
   });
 });
 
@@ -168,6 +170,48 @@ describe('planChapters', () => {
     const plan = planChapters(photos, { mode: 'days', targetPages: 48 });
     expect(plan.map((c) => c.title)).toEqual(['Day 1', 'Days 2–3', 'Day 5']);
     expect(plan[2]!.subtitle).toBe('May 16, 2026 · Sintra');
+  });
+
+  it('groups day chapters by week, 30-day months, calendar month or a custom period', () => {
+    const weekly = trip([
+      { city: 'Lisbon', count: 20, day: 0 },
+      { city: 'Lisbon', count: 20, day: 8 },
+      { city: 'Lisbon', count: 20, day: 16 },
+    ]);
+    expect(planChapters(weekly, { mode: 'days', targetPages: 48, dayGrouping: 'week' }).map((c) => c.title)).toEqual([
+      'Week 1',
+      'Week 2',
+      'Week 3',
+    ]);
+
+    const thirty = trip([
+      { city: 'Lisbon', count: 20, day: 0 },
+      { city: 'Lisbon', count: 10, day: 20 },
+      { city: 'Lisbon', count: 20, day: 35 },
+      { city: 'Lisbon', count: 20, day: 70 },
+    ]);
+    expect(planChapters(thirty, { mode: 'days', targetPages: 48, dayGrouping: 'days30' }).map((c) => c.title)).toEqual([
+      'Month 1',
+      'Month 2',
+      'Month 3',
+    ]);
+
+    const monthly = trip([
+      { city: 'Lisbon', count: 20, day: 0 }, // May 12, 2026
+      { city: 'Lisbon', count: 20, day: 25 }, // June 6, 2026
+      { city: 'Lisbon', count: 20, day: 55 }, // July 6, 2026
+    ]);
+    const monthPlan = planChapters(monthly, { mode: 'days', targetPages: 48, dayGrouping: 'month' });
+    expect(monthPlan.map((c) => c.title)).toEqual(['May 2026', 'June 2026', 'July 2026']);
+    expect(monthPlan.flatMap((c) => c.photoIds)).toHaveLength(60);
+
+    const custom = trip([
+      { city: 'Lisbon', count: 20, day: 0 },
+      { city: 'Lisbon', count: 20, day: 15 },
+    ]);
+    expect(
+      planChapters(custom, { mode: 'days', targetPages: 48, dayGrouping: 'custom', dayGroupingDays: 14 }).map((c) => c.title),
+    ).toEqual(['Days 1–14', 'Days 15–28']);
   });
 
   it('carries photos without a place along with the current run and lets geo clusters name themselves', () => {

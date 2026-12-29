@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ChapterMode } from './chapters.js';
+import { ChapterMode, DayGrouping } from './chapters.js';
 import { LuluProduct } from './format.js';
 import { ThemeOverrides } from './theme.js';
 
@@ -91,9 +91,15 @@ export const SelectionRules = z.object({
   spreadAcrossDays: z.boolean().default(true),
   includeVideoStills: z.boolean().default(false),
   targetPages: z.number().int().positive().default(48),
+  /** Exact number of photos the picker aims for; absent = derive from targetPages and chapters. */
+  targetPhotos: z.number().int().positive().max(5000).optional(),
   weights: ScoringWeights.default(() => ScoringWeights.parse({})),
   /** How the book splits into chapters (place runs, days, or none). Openers cost two pages each. */
   chapters: ChapterMode.default('auto'),
+  /** When chapters = 'days': group single days, weeks, calendar months or 30-day periods. */
+  dayGrouping: DayGrouping.default('day'),
+  /** Days per bucket for dayGrouping = 'custom' (default 7). */
+  dayGroupingDays: z.number().int().min(2).max(3650).default(7),
   /** Draw an offline map of the chapter's photo locations on each chapter title page (M7). */
   chapterMaps: z.boolean().default(false),
 });
@@ -429,6 +435,14 @@ export function targetPhotosFor(targetPages: number, chapterCount = 0): number {
   const openers = chapterCount > 0 ? 2 * chapterCount : 0;
   const body = Math.max(2, targetPages - 2 - openers);
   return Math.max(4, Math.round(body * PHOTOS_PER_PAGE) + chapterCount);
+}
+
+/** The photo target the rules ask for: the explicit count when set, else derived from pages. */
+export function targetPhotosForRules(
+  rules: Pick<SelectionRules, 'targetPages' | 'targetPhotos'>,
+  chapterCount = 0,
+): number {
+  return Math.max(1, rules.targetPhotos ?? targetPhotosFor(rules.targetPages, chapterCount));
 }
 
 /**

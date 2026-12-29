@@ -54,9 +54,15 @@ export interface PaginateResult {
 export const DEFAULT_BODY_TEMPLATES: readonly string[] = [
   'one-up-full-bleed',
   'one-up-matted',
+  'one-up-portrait',
   'two-up',
+  'two-up-portraits',
   'three-up',
+  'three-up-portraits',
+  'three-up-portrait-row',
+  'portrait-with-squares',
   'four-up-grid',
+  'portraits-and-squares',
   'hero-strip',
   'five-up',
   'mosaic-6',
@@ -89,12 +95,20 @@ export function photoSlots(template: Template): SlotSpec[] {
   return template.slots.filter((s) => s.role === 'hero' || s.role === 'photo');
 }
 
-/** |ln(ratio / preferred)| against the closest preferred aspect; 0 when the slot has no preference. */
-export function aspectCost(ratio: number, slot: SlotSpec): number {
+/**
+ * |ln(ratio / preferred)| against the closest preferred aspect; 0 when the slot has no preference.
+ * With a book format, the slot's actual box ratio on that format is also a candidate, so a
+ * portrait photo can find a portrait-shaped box even when the template's hints say otherwise.
+ */
+export function aspectCost(ratio: number, slot: SlotSpec, format?: BookFormat): number {
   if (slot.aspect.length === 0) return 0;
   const r = Math.max(0.05, ratio);
   let best = Number.POSITIVE_INFINITY;
   for (const a of slot.aspect) best = Math.min(best, Math.abs(Math.log(r / a)));
+  if (format) {
+    const physical = (slot.w * format.trimWidthIn) / (slot.h * format.trimHeightIn);
+    if (physical > 0) best = Math.min(best, Math.abs(Math.log(r / physical)));
+  }
   return best;
 }
 
@@ -110,6 +124,7 @@ const SCORE_SLOT_COST = 0.08;
 export function assignPhotos(
   template: Template,
   photos: readonly PhotoInput[],
+  format?: BookFormat,
 ): { slots: SlotContent[]; cost: number } {
   const slots = photoSlots(template);
   if (photos.length !== slots.length)
@@ -117,7 +132,7 @@ export function assignPhotos(
   const n = slots.length;
   if (n === 0) return { slots: [], cost: 0 };
 
-  const aspect = slots.map((s) => photos.map((p) => aspectCost(p.ratio, s)));
+  const aspect = slots.map((s) => photos.map((p) => aspectCost(p.ratio, s, format)));
   const scored = photos.some((p) => p.score !== undefined);
   const cost = slots.map((s, si) =>
     photos.map(
@@ -159,11 +174,12 @@ export function chooseTemplate(
   photos: readonly PhotoInput[],
   candidates: readonly Template[],
   avoid?: string,
+  format?: BookFormat,
 ): { template: Template; slots: SlotContent[]; cost: number } | undefined {
   let best: { template: Template; slots: SlotContent[]; cost: number } | undefined;
   for (const t of candidates) {
     if (photoSlots(t).length !== photos.length) continue;
-    const a = assignPhotos(t, photos);
+    const a = assignPhotos(t, photos, format);
     const cost = a.cost + (t.id === avoid ? 0.35 : 0);
     if (!best || cost < best.cost) best = { template: t, slots: a.slots, cost };
   }
@@ -277,7 +293,7 @@ export function paginate(photos: readonly PhotoInput[], opts: PaginateOptions): 
       let choice: { template: Template; slots: SlotContent[]; cost: number; k: number } | undefined;
       for (const k of countsAvailable) {
         if (k > remaining) break;
-        const c = chooseTemplate(run.slice(i, i + k), bodyTemplates, previous);
+        const c = chooseTemplate(run.slice(i, i + k), bodyTemplates, previous, opts.format);
         if (!c) continue;
         // Density term: how far this count is from what fills the target; larger groups are slightly
         // discouraged so a small album does not collapse into one dense page.
@@ -288,7 +304,7 @@ export function paginate(photos: readonly PhotoInput[], opts: PaginateOptions): 
       if (!choice) {
         // Only possible when remaining < smallest template count; fall back to the smallest template.
         const k = countsAvailable[0] ?? 1;
-        const c = chooseTemplate(run.slice(i, i + Math.min(k, remaining)), bodyTemplates, previous);
+        const c = chooseTemplate(run.slice(i, i + Math.min(k, remaining)), bodyTemplates, previous, opts.format);
         if (!c) break;
         choice = { ...c, k: Math.min(k, remaining) };
       }
@@ -351,6 +367,7 @@ export function refitPage(
   assetIds: readonly string[],
   ratios: ReadonlyMap<string, number>,
   templateIds: readonly string[] = DEFAULT_BODY_TEMPLATES,
+  format?: BookFormat,
 ): Page {
   const photos: PhotoInput[] = assetIds.map((id) => ({ id, ratio: ratios.get(id) ?? 1.5 }));
   const current = getTemplate(page.templateId);
@@ -360,16 +377,18 @@ export function refitPage(
     slots.map((s) => (s.assetId && crops.has(s.assetId) ? { ...s, crop: crops.get(s.assetId)! } : s));
 
   if (photoSlots(current).length === photos.length && photos.length > 0) {
-    const a = assignPhotos(current, photos);
+    const a = assignPhotos(current, photos, format);
     return { ...page, slots: [...withCrops(a.slots), ...textSlots] };
   }
   if (photos.length === 0) return { ...page, templateId: BLANK_TEMPLATE_ID, slots: textSlots };
   const candidates = templateIds.map((id) => getTemplate(id)).filter((t) => t.kind === 'page');
   const c =
-    chooseTemplate(photos, candidates) ??
+    chooseTemplate(photos, candidates, undefined, format) ??
     chooseTemplate(
       photos,
       TEMPLATES.filter((t) => t.kind === 'page'),
+      undefined,
+      format,
     );
   if (!c) throw new Error(`No page template holds ${photos.length} photos`);
   return { ...page, templateId: c.template.id, slots: [...withCrops(c.slots), ...textSlots] };
@@ -379,11 +398,12 @@ export function refitPage(
 export function templatesForPhotos(
   photos: readonly PhotoInput[],
   templateIds: readonly string[] = DEFAULT_BODY_TEMPLATES,
+  format?: BookFormat,
 ): Array<{ template: Template; cost: number }> {
   return templateIds
     .map((id) => getTemplate(id))
     .filter((t) => t.kind === 'page' && photoSlots(t).length === photos.length)
-    .map((template) => ({ template, cost: assignPhotos(template, photos).cost }))
+    .map((template) => ({ template, cost: assignPhotos(template, photos, format).cost }))
     .sort((a, b) => a.cost - b.cost);
 }
 

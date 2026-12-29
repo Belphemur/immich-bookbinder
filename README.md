@@ -23,7 +23,7 @@ It is for people who host their own photos and want a book on the shelf without 
 - **Makes PDFs that print shops accept.** All 46 CEWE FOTOBUCH products, Lulu hardcovers, or your own printer. Fonts are embedded, photos are sized for 300 ppi, and a check warns you before you order. [Print details](docs/print-specs.md)
 - **Helps you order.** For CEWE, it names the product and gives you the two PDFs to upload. Lulu orders are quoted, placed and tracked in the app; you pay on lulu.com.
 - **Shares safely.** A private link shows the book in the browser, with an optional password and expiry date. Your Immich server stays hidden.
-- **Works without cloud services.** Lulu, notifications and [captions written by Claude](docs/ai.md) are optional and off until you set them up.
+- **Works without cloud services.** Lulu, notifications and [captions written by an AI provider](docs/ai.md) are optional and off until you set them up.
 
 ## Quick start
 
@@ -52,7 +52,7 @@ Now choose **New book**. To order from Lulu or share outside your home, the app 
 | [Immich API key](docs/immich-setup.md) | [Contributing](CONTRIBUTING.md) |
 | [All settings in `.env`](docs/configuration.md) | [Roadmap](docs/roadmap.md) |
 | [Ordering from Lulu](docs/lulu-setup.md) | [Design decisions](docs/design.md) |
-| [Claude features and privacy](docs/ai.md) | [Security policy](SECURITY.md) |
+| [AI features and privacy](docs/ai.md) | [Security policy](SECURITY.md) |
 
 ## Credits and licence
 

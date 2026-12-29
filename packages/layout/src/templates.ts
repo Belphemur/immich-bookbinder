@@ -65,7 +65,7 @@ const raw: Template[] = [
     photoCount: 1,
     crossesGutter: false,
     tags: [],
-    slots: [hero('p1', FULL_BLEED.x, FULL_BLEED.y, FULL_BLEED.w, FULL_BLEED.h, { aspect: [1, 1.5, 0.667], bleed: true })],
+    slots: [hero('p1', FULL_BLEED.x, FULL_BLEED.y, FULL_BLEED.w, FULL_BLEED.h, { aspect: [1.78, 1.5, 1], bleed: true })],
   },
   {
     id: 'one-up-matted',
@@ -77,6 +77,88 @@ const raw: Template[] = [
     slots: [
       hero('p1', S, S, C, C - f(48), { aspect: [1.5, 1] }),
       text('cap', 'caption', S, 1 - S - f(30), C, f(24)),
+    ],
+  },
+  {
+    id: 'one-up-portrait',
+    name: '1 portrait photo, matted',
+    kind: 'page',
+    photoCount: 1,
+    crossesGutter: false,
+    tags: [],
+    slots: [
+      // A portrait-shaped window centred on the page: a portrait photo keeps its head and shoulders.
+      hero('p1', f(190), S, f(436), f(560), { aspect: [0.667, 0.75, 0.8, 0.5625] }),
+      text('cap', 'caption', f(190), S + f(560) + GAP, f(436), f(24)),
+    ],
+  },
+  {
+    id: 'two-up-portraits',
+    name: '2 portrait photos',
+    kind: 'page',
+    photoCount: 2,
+    crossesGutter: false,
+    tags: [],
+    slots: [
+      photo('p1', S, S, (C - GAP) / 2, f(450), { aspect: [0.667, 0.75, 0.5625] }),
+      photo('p2', S + (C + GAP) / 2, S, (C - GAP) / 2, f(450), { aspect: [0.667, 0.75, 0.5625] }),
+      text('cap', 'caption', S, S + f(450) + GAP, C, f(24)),
+    ],
+  },
+  {
+    id: 'three-up-portraits',
+    name: '3 portrait photos with text',
+    kind: 'page',
+    photoCount: 3,
+    crossesGutter: false,
+    tags: [],
+    slots: [
+      photo('p1', S + f(42), S, f(306), f(348), { aspect: [0.667, 0.75, 0.8] }),
+      photo('p2', S + f(42) + f(306) + GAP, S, f(306), f(348), { aspect: [0.667, 0.75, 0.8] }),
+      photo('p3', S + f(42), S + f(348) + GAP, f(306), f(348), { aspect: [0.667, 0.75, 0.8] }),
+      text('body', 'text', S + f(42) + f(306) + GAP, S + f(348) + GAP, f(306), f(348)),
+    ],
+  },
+  {
+    id: 'three-up-portrait-row',
+    name: '3 portraits in a row',
+    kind: 'page',
+    photoCount: 3,
+    crossesGutter: false,
+    tags: [],
+    slots: [
+      // Three vertical photos side by side, centred with a caption line below.
+      photo('p1', S, f(200), f(224), f(300), { aspect: [0.667, 0.75, 0.5625] }),
+      photo('p2', S + f(224) + GAP, f(200), f(224), f(300), { aspect: [0.667, 0.75, 0.5625] }),
+      photo('p3', S + 2 * (f(224) + GAP), f(200), f(224), f(300), { aspect: [0.667, 0.75, 0.5625] }),
+      text('cap', 'caption', S, f(200) + f(300) + GAP, C, f(24)),
+    ],
+  },
+  {
+    id: 'portrait-with-squares',
+    name: 'One portrait with two squares',
+    kind: 'page',
+    photoCount: 3,
+    crossesGutter: false,
+    tags: [],
+    slots: [
+      hero('p1', S, S, f(420), f(630), { aspect: [0.667, 0.75, 0.5625] }),
+      photo('p2', S + f(420) + GAP, S, f(276), f(276), { aspect: [1] }),
+      photo('p3', S + f(420) + GAP, S + f(276) + GAP, f(276), f(276), { aspect: [1] }),
+    ],
+  },
+  {
+    id: 'portraits-and-squares',
+    name: '2 portraits over 2 squares',
+    kind: 'page',
+    photoCount: 4,
+    crossesGutter: false,
+    tags: [],
+    slots: [
+      photo('p1', S + f(42), S, f(306), f(420), { aspect: [0.667, 0.75, 0.5625] }),
+      photo('p2', S + f(42) + f(306) + GAP, S, f(306), f(420), { aspect: [0.667, 0.75, 0.5625] }),
+      photo('p3', S + f(72), S + f(420) + GAP, f(276), f(276), { aspect: [1] }),
+      photo('p4', S + f(72) + f(276) + GAP, S + f(420) + GAP, f(276), f(276), { aspect: [1] }),
     ],
   },
   {

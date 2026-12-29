@@ -1,5 +1,5 @@
 import type { BookAsset, Candidate, Decision, FaceBox, ImageMetrics, Reason, SelectionRules, SelectionSummary } from '@bookbinder/shared';
-import { chapterIndex, planChapters, targetPhotosFor, type ChapterPlan } from '@bookbinder/shared';
+import { chapterIndex, planChapters, targetPhotosForRules, type ChapterPlan } from '@bookbinder/shared';
 import { clusterNearDuplicates } from './cluster.js';
 import { dayOf, pickPhotos, type PickItem } from './pick.js';
 import { isBlurry, median, scoreCandidate, sharpnessScore } from './score.js';
@@ -34,9 +34,14 @@ const fmt = (score: number): string => (score * 10).toFixed(1);
  */
 export function buildSelection(inputs: readonly SelectionInput[], opts: SelectionOptions): SelectionResult {
   const rules = opts.rules;
-  const chapters = planChapters(inputs.map((i) => i.asset), { mode: rules.chapters, targetPages: rules.targetPages });
+  const chapters = planChapters(inputs.map((i) => i.asset), {
+    mode: rules.chapters,
+    targetPages: rules.targetPages,
+    dayGrouping: rules.dayGrouping,
+    dayGroupingDays: rules.dayGroupingDays,
+  });
   const chapterOf = chapterIndex(chapters);
-  const target = Math.max(1, opts.targetPhotos ?? targetPhotosFor(rules.targetPages, chapters.length));
+  const target = Math.max(1, opts.targetPhotos ?? targetPhotosForRules(rules, chapters.length));
   const featured = new Set(rules.featuredPersonIds);
   const medianVar = median(inputs.filter((i) => i.metrics).map((i) => i.metrics!.laplacianVar));
 

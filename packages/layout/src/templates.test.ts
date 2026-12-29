@@ -51,8 +51,8 @@ describe('template library', () => {
   });
 
   it('finds page templates by photo count', () => {
-    expect(pageTemplatesForCount(1).map((t) => t.id)).toEqual(['one-up-full-bleed', 'one-up-matted', 'text-photo']);
-    expect(pageTemplatesForCount(4).length).toBe(2);
+    expect(pageTemplatesForCount(1).map((t) => t.id)).toEqual(['one-up-full-bleed', 'one-up-matted', 'one-up-portrait', 'text-photo']);
+    expect(pageTemplatesForCount(4).length).toBe(3);
     expect(getTemplate('chapter-opener').kind).toBe('spread');
   });
 });

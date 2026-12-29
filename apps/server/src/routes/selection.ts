@@ -1,4 +1,4 @@
-import { DecisionsInput, Id, SelectionRules, StartSelectionInput, isPicked, planChapters, targetPhotosFor, type ChapterSummary, type SelectionView } from '@bookbinder/shared';
+import { DecisionsInput, Id, SelectionRules, StartSelectionInput, isPicked, planChapters, targetPhotosForRules, type ChapterSummary, type SelectionView } from '@bookbinder/shared';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 
@@ -27,7 +27,12 @@ export const selectionRoutes: FastifyPluginAsync = async (app) => {
     const seen = new Set(ordered.map((c) => c.assetId));
     for (const c of byId.values()) if (!seen.has(c.assetId)) ordered.push(c);
     const targetPages = rules?.targetPages ?? 48;
-    const plan = planChapters(assets, { mode: rules?.chapters ?? 'auto', targetPages });
+    const plan = planChapters(assets, {
+      mode: rules?.chapters ?? 'auto',
+      targetPages,
+      dayGrouping: rules?.dayGrouping,
+      dayGroupingDays: rules?.dayGroupingDays,
+    });
     const chapters: ChapterSummary[] = plan.map((c) => ({
       id: c.id,
       title: c.title,
@@ -38,7 +43,12 @@ export const selectionRoutes: FastifyPluginAsync = async (app) => {
         return cand ? isPicked(cand) : false;
       }).length,
     }));
-    const summary = app.candidates.summary(bookId, assets, targetPhotosFor(targetPages, plan.length), plan.length);
+    const summary = app.candidates.summary(
+      bookId,
+      assets,
+      targetPhotosForRules(rules ?? { targetPages }, plan.length),
+      plan.length,
+    );
     const run = app.selections.latest(bookId);
     return { candidates: ordered, ...(summary ? { summary } : {}), ...(run ? { run } : {}), chapters };
   }

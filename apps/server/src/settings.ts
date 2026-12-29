@@ -1,4 +1,4 @@
-import { DEFAULT_AI_MODEL, ImmichConnectionInput, NotificationEvents, NotifyKind, SavedPet, ShippingAddress, type AiSettingsInput, type LuluEnv, type NotificationSettingsInput, type NotificationSettingsView, type SettingsView } from '@bookbinder/shared';
+import { AiProtocol, DEFAULT_AI_MODEL, ImmichConnectionInput, NotificationEvents, NotifyKind, SavedPet, ShippingAddress, type AiSettingsInput, type LuluEnv, type NotificationSettingsInput, type NotificationSettingsView, type SettingsView } from '@bookbinder/shared';
 import { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import type { SecretBox } from './crypto.js';
@@ -20,6 +20,9 @@ export const SettingKeys = {
   aiEnabled: 'ai.enabled',
   aiApiKey: 'ai.apiKey',
   aiModel: 'ai.model',
+  aiProtocol: 'ai.protocol',
+  aiBaseUrl: 'ai.baseUrl',
+  aiHeaders: 'ai.headers',
   pets: 'pets',
   notifyKind: 'notify.kind',
   notifyUrl: 'notify.url',
@@ -145,27 +148,77 @@ export class SettingsStore {
     this.set(SettingKeys.luluLastAddress, JSON.stringify(address));
   }
 
-  /* ---------- Claude (M7) ---------- */
+  /* ---------- AI providers (M7, any Anthropic- or OpenAI-compatible endpoint) ---------- */
+
+  private getAiHeaders(): Record<string, string> | undefined {
+    const raw = this.get(SettingKeys.aiHeaders);
+    if (!raw) return undefined;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+      const out: Record<string, string> = {};
+      for (const [k, v] of Object.entries(parsed)) if (typeof v === 'string' && k.trim()) out[k] = v;
+      return Object.keys(out).length > 0 ? out : undefined;
+    } catch {
+      return undefined;
+    }
+  }
 
   /** The AI configuration; `apiKey` is present only when stored. */
-  getAi(): { enabled: boolean; apiKey?: string; model: string } {
+  getAi(): {
+    enabled: boolean;
+    apiKey?: string;
+    model: string;
+    protocol: AiProtocol;
+    baseUrl?: string;
+    headers?: Record<string, string>;
+  } {
     const apiKey = this.get(SettingKeys.aiApiKey);
+    const parsedProtocol = AiProtocol.safeParse(this.get(SettingKeys.aiProtocol));
+    const baseUrl = this.get(SettingKeys.aiBaseUrl);
+    const headers = this.getAiHeaders();
     return {
       enabled: this.get(SettingKeys.aiEnabled) === 'true',
       ...(apiKey !== undefined ? { apiKey } : {}),
       model: this.get(SettingKeys.aiModel) ?? DEFAULT_AI_MODEL,
+      protocol: parsedProtocol.success ? parsedProtocol.data : 'anthropic',
+      ...(baseUrl !== undefined ? { baseUrl } : {}),
+      ...(headers !== undefined ? { headers } : {}),
     };
   }
 
   setAi(input: AiSettingsInput): void {
     this.set(SettingKeys.aiEnabled, input.enabled ? 'true' : 'false');
-    if (input.model !== undefined) this.set(SettingKeys.aiModel, input.model);
+    if (input.model !== undefined) this.set(SettingKeys.aiModel, input.model.trim());
+    if (input.protocol !== undefined) this.set(SettingKeys.aiProtocol, input.protocol);
+    if (input.baseUrl !== undefined) {
+      const baseUrl = input.baseUrl.trim().replace(/\/+$/, '');
+      if (baseUrl) this.set(SettingKeys.aiBaseUrl, baseUrl);
+      else this.delete(SettingKeys.aiBaseUrl);
+    }
+    if (input.headers !== undefined) {
+      const cleaned: Record<string, string> = {};
+      for (const [k, v] of Object.entries(input.headers)) {
+        const key = k.trim();
+        const value = v.trim();
+        if (key && value) cleaned[key] = value;
+      }
+      if (Object.keys(cleaned).length > 0) this.set(SettingKeys.aiHeaders, JSON.stringify(cleaned), { secret: true });
+      else this.delete(SettingKeys.aiHeaders);
+    }
     if (input.apiKey === '') this.delete(SettingKeys.aiApiKey);
     else if (input.apiKey !== undefined) this.set(SettingKeys.aiApiKey, input.apiKey, { secret: true });
   }
 
   clearAi(): void {
-    this.delete(SettingKeys.aiEnabled, SettingKeys.aiApiKey, SettingKeys.aiModel);
+    this.delete(
+      SettingKeys.aiEnabled,
+      SettingKeys.aiApiKey,
+      SettingKeys.aiModel,
+      SettingKeys.aiProtocol,
+      SettingKeys.aiBaseUrl,
+      SettingKeys.aiHeaders,
+    );
   }
 
   /* ---------- Pets (M7) ---------- */
@@ -234,11 +287,17 @@ export class SettingsStore {
         productionKeySet,
         ...(lastAddress ? { lastAddress } : {}),
       },
-      ai: {
-        enabled: this.get(SettingKeys.aiEnabled) === 'true',
-        apiKeySet: this.get(SettingKeys.aiApiKey) !== undefined,
-        model: this.get(SettingKeys.aiModel) ?? DEFAULT_AI_MODEL,
-      },
+      ai: (() => {
+        const ai = this.getAi();
+        return {
+          enabled: ai.enabled,
+          apiKeySet: ai.apiKey !== undefined,
+          model: ai.model,
+          protocol: ai.protocol,
+          ...(ai.baseUrl !== undefined ? { baseUrl: ai.baseUrl } : {}),
+          headersSet: ai.headers !== undefined,
+        };
+      })(),
       pets: this.getPets(),
       notifications: notificationsView(this.getNotifications()),
       ...(publicUrl !== undefined ? { publicUrl } : {}),

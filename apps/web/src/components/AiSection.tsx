@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { AI_MODELS, LEGACY_AI_MODELS } from '@bookbinder/shared';
+import { AI_MODELS, LEGACY_AI_MODELS, type AiProtocol, type AiSettingsInput } from '@bookbinder/shared';
 import { Icon } from './Icon.tsx';
-import { Button, Chip, Dot, Field, Note, PasswordInput, Select, Skeleton } from './ui.tsx';
+import { Button, Chip, Dot, Field, Note, PasswordInput, Select, Skeleton, TextInput } from './ui.tsx';
 import { formatUsd } from './AiCard.tsx';
 import { useClearAi, useSaveAi, useSettings, useTestAi } from '../lib/queries.ts';
 import { errorMessage } from '../lib/api.ts';
@@ -10,7 +10,20 @@ import { formatNumber } from '../lib/format.ts';
 
 const AI_DOC = 'https://github.com/gymnae/immich-bookbinder/blob/main/docs/ai.md';
 
-/** Settings → Claude (M7): the switch, the key (encrypted, never shown again), the model, and a test call. */
+/** Parse "Name: value" lines into a header map; throws a readable error on a malformed line. */
+function parseHeaders(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const at = trimmed.indexOf(':');
+    if (at <= 0) throw new Error(`Header lines must look like "Name: value" (got "${trimmed.slice(0, 40)}")`);
+    out[trimmed.slice(0, at).trim()] = trimmed.slice(at + 1).trim();
+  }
+  return out;
+}
+
+/** Settings → AI provider: the switch, API format/base URL, key, model, extra headers and a test call. */
 export function AiSection() {
   const settings = useSettings();
   const stored = settings.data?.ai;
@@ -18,32 +31,64 @@ export function AiSection() {
   const clear = useClearAi();
   const test = useTestAi();
   const [enabled, setEnabled] = useState(false);
+  const [protocol, setProtocol] = useState<AiProtocol>('anthropic');
+  const [baseUrl, setBaseUrl] = useState('');
   const [model, setModel] = useState(AI_MODELS[0]!.id);
   const [apiKey, setApiKey] = useState('');
+  const [headersText, setHeadersText] = useState('');
+  const [clearHeaders, setClearHeaders] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [parseError, setParseError] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     if (dirty || !stored) return;
     setEnabled(stored.enabled);
+    setProtocol(stored.protocol);
+    setBaseUrl(stored.baseUrl ?? '');
     setModel(stored.model);
   }, [stored, dirty]);
 
   const onSave = (e: FormEvent) => {
     e.preventDefault();
-    save.mutate({ enabled, model, ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}) }, {
+    setParseError(undefined);
+    let headers: Record<string, string> | undefined;
+    if (headersText.trim()) {
+      try {
+        headers = parseHeaders(headersText);
+      } catch (err) {
+        setParseError(err instanceof Error ? err.message : String(err));
+        return;
+      }
+    } else if (clearHeaders) {
+      headers = {};
+    }
+    const payload: AiSettingsInput = {
+      enabled,
+      protocol,
+      baseUrl: baseUrl.trim(),
+      model: model.trim(),
+      ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+      ...(headers !== undefined ? { headers } : {}),
+    };
+    save.mutate(payload, {
       onSuccess: () => {
         setDirty(false);
         setApiKey('');
+        setHeadersText('');
+        setClearHeaders(false);
         test.reset();
       },
     });
   };
   const onClear = () => {
-    if (!window.confirm('Turn Claude features off and forget the API key?')) return;
+    if (!window.confirm('Turn AI features off and forget the API key, base URL and headers?')) return;
     clear.mutate(undefined, {
       onSuccess: () => {
         setDirty(false);
         setApiKey('');
+        setBaseUrl('');
+        setHeadersText('');
+        setClearHeaders(false);
         test.reset();
       },
     });
@@ -53,6 +98,7 @@ export function AiSection() {
     test.reset();
   };
   const ready = Boolean(stored?.enabled && stored.apiKeySet);
+  const modelSuggestions = [...AI_MODELS, ...LEGACY_AI_MODELS];
 
   return (
     <section className="card section" aria-labelledby="ai-settings-title">
@@ -60,13 +106,14 @@ export function AiSection() {
         <div>
           <h2 className="section__title" id="ai-settings-title">
             <Icon name="sparkles" />
-            Claude
+            AI provider
             {settings.isSuccess ? ready ? <Chip tone="green" icon="check">on · {stored!.model}</Chip> : <Chip tone="neutral">off</Chip> : null}
           </h2>
           <p className="section__desc">
-            Optional: Claude writes captions and chapter titles, picks the best frame of a burst and drafts a foreword, with your own Anthropic API
-            key. Nothing runs until you ask for it on a book page; only small thumbnails, dates and place names are sent, never originals. Every
-            job shows its tokens and estimated cost.{' '}
+            Optional: an AI model writes captions and chapter titles, picks the best frame of a burst and drafts a foreword. Works with Anthropic
+            Claude models and any Anthropic- or OpenAI-compatible endpoint (e.g. OpenCode Go, OpenAI, a local server) using your own key. Nothing runs
+            until you ask for it on a book page; only small thumbnails, dates and place names are sent, never originals. Every job shows its tokens and
+            estimated cost.{' '}
             <a href={AI_DOC} target="_blank" rel="noreferrer">
               What is sent and when <Icon name="external" size={12} />
             </a>
@@ -89,16 +136,56 @@ export function AiSection() {
             <span className="toggle__knob" />
           </span>
           <span>
-            <strong>Enable Claude features</strong> <span className="muted">{enabled ? 'on: the buttons appear on every book page.' : 'off: nothing is ever sent to Anthropic.'}</span>
+            <strong>Enable AI features</strong> <span className="muted">{enabled ? 'on: the buttons appear on every book page.' : 'off: nothing is ever sent to the provider.'}</span>
           </span>
         </label>
         <div className="form-grid">
-          <Field label="API key" hint={stored?.apiKeySet ? 'A key is saved. Paste a new one to replace it.' : 'From console.anthropic.com; stored encrypted on the server and never shown again.'}>
+          <Field label="API format" hint="Anthropic Messages or OpenAI chat completions; most providers offer one of the two.">
+            {({ id, describedBy }) => (
+              <Select
+                id={id}
+                value={protocol}
+                onChange={(e) => {
+                  setProtocol(e.target.value as AiProtocol);
+                  touch();
+                }}
+                aria-describedby={describedBy}
+                disabled={settings.isPending}
+              >
+                <option value="anthropic">Anthropic-compatible (/v1/messages)</option>
+                <option value="openai">OpenAI-compatible (/chat/completions)</option>
+              </Select>
+            )}
+          </Field>
+          <Field
+            label="Base URL"
+            hint={
+              protocol === 'anthropic'
+                ? 'Empty = api.anthropic.com. OpenCode Go: https://opencode.ai/inference/go/anthropic'
+                : 'Empty = api.openai.com/v1. OpenCode Go: https://opencode.ai/inference/go/openai/v1'
+            }
+          >
+            {({ id, describedBy }) => (
+              <TextInput
+                id={id}
+                type="url"
+                placeholder={protocol === 'anthropic' ? 'https://opencode.ai/inference/go/anthropic' : 'https://opencode.ai/inference/go/openai/v1'}
+                value={baseUrl}
+                onChange={(e) => {
+                  setBaseUrl(e.target.value);
+                  touch();
+                }}
+                aria-describedby={describedBy}
+                disabled={settings.isPending}
+              />
+            )}
+          </Field>
+          <Field label="API key" hint={stored?.apiKeySet ? 'A key is saved. Paste a new one to replace it.' : 'Stored encrypted on the server and never shown again.'}>
             {({ id, describedBy }) => (
               <PasswordInput
                 id={id}
                 autoComplete="off"
-                placeholder={stored?.apiKeySet ? '•••••••••••••••• (saved)' : 'sk-ant-…'}
+                placeholder={stored?.apiKeySet ? '•••••••••••••••• (saved)' : 'sk-…'}
                 value={apiKey}
                 onChange={(e) => {
                   setApiKey(e.target.value);
@@ -109,29 +196,77 @@ export function AiSection() {
               />
             )}
           </Field>
-          <Field label="Model" hint="List prices per million tokens (input / output).">
-            {({ id }) => (
-              <Select
-                id={id}
-                value={model}
-                onChange={(e) => {
-                  setModel(e.target.value);
-                  touch();
-                }}
-              >
-                {[
-                  ...AI_MODELS,
-                  // A model saved before the list moved on stays selectable rather than silently showing another.
-                  ...(AI_MODELS.some((m) => m.id === model) ? [] : [LEGACY_AI_MODELS.find((m) => m.id === model) ?? { id: model, name: model, inputPerMTok: 0, outputPerMTok: 0 }]),
-                ].map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {AI_MODELS.includes(m) ? `${m.name} · $${m.inputPerMTok} / $${m.outputPerMTok}` : `${m.name} (older model)`}
-                  </option>
-                ))}
-              </Select>
+          <Field label="Model" hint="Any model id the endpoint accepts. Claude models get Anthropic structured outputs and list-price estimates.">
+            {({ id, describedBy }) => (
+              <>
+                <TextInput
+                  id={id}
+                  list="ai-model-suggestions"
+                  placeholder="claude-sonnet-5-6, minimax-m3, …"
+                  value={model}
+                  onChange={(e) => {
+                    setModel(e.target.value);
+                    touch();
+                  }}
+                  aria-describedby={describedBy}
+                  disabled={settings.isPending}
+                />
+                <datalist id="ai-model-suggestions">
+                  {modelSuggestions.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </datalist>
+              </>
             )}
           </Field>
         </div>
+        <Field
+          label="Extra headers (optional)"
+          hint={
+            stored?.headersSet
+              ? 'Headers are saved (encrypted). Type new "Name: value" lines to replace them, or clear them below.'
+              : 'One "Name: value" per line, e.g. x-opencode-session: my-session. opencode.ai adds a session header automatically when this is empty.'
+          }
+        >
+          {({ id, describedBy }) => (
+            <>
+              <textarea
+                id={id}
+                className="input"
+                rows={2}
+                placeholder={stored?.headersSet ? 'Saved headers kept' : 'x-opencode-session: my-session'}
+                value={headersText}
+                onChange={(e) => {
+                  setHeadersText(e.target.value);
+                  setClearHeaders(false);
+                  touch();
+                }}
+                aria-describedby={describedBy}
+                disabled={settings.isPending}
+              />
+              {stored?.headersSet && !headersText.trim() ? (
+                <label className="row small" style={{ gap: 6, marginTop: 6 }}>
+                  <input
+                    type="checkbox"
+                    checked={clearHeaders}
+                    onChange={(e) => {
+                      setClearHeaders(e.target.checked);
+                      touch();
+                    }}
+                  />
+                  Clear saved headers on save
+                </label>
+              ) : null}
+            </>
+          )}
+        </Field>
+        {parseError ? (
+          <Note tone="error" role="alert">
+            {parseError}
+          </Note>
+        ) : null}
         {save.isError ? (
           <Note tone="error" role="alert">
             Could not save: {errorMessage(save.error)}
@@ -143,15 +278,15 @@ export function AiSection() {
           </Note>
         ) : null}
         <div className="actions">
-          <Button type="submit" variant="primary" loading={save.isPending} disabled={!dirty}>
+          <Button type="submit" variant="primary" loading={save.isPending} disabled={!dirty || !model.trim()}>
             Save
           </Button>
-          <Button icon="refresh" onClick={() => test.mutate()} loading={test.isPending} disabled={!stored?.apiKeySet || dirty} title={dirty ? 'Save first' : !stored?.apiKeySet ? 'Save a key first' : 'One tiny request with the saved key'}>
+          <Button icon="refresh" onClick={() => test.mutate()} loading={test.isPending} disabled={!stored?.apiKeySet || dirty} title={dirty ? 'Save first' : !stored?.apiKeySet ? 'Save a key first' : 'One tiny request with the saved configuration'}>
             Test key
           </Button>
-          {stored?.apiKeySet || stored?.enabled ? (
+          {stored?.apiKeySet || stored?.enabled || stored?.baseUrl || stored?.headersSet ? (
             <Button variant="danger" icon="x" onClick={onClear} loading={clear.isPending} style={{ marginLeft: 'auto' }}>
-              Turn off and forget the key
+              Turn off and forget the configuration
             </Button>
           ) : null}
         </div>
@@ -160,7 +295,7 @@ export function AiSection() {
         <div className="status" aria-busy="true">
           <div className="status__head">
             <Dot tone="neutral" />
-            Asking Claude for one word…
+            Asking the model for one word…
           </div>
           <Skeleton height={24} />
         </div>
@@ -176,7 +311,7 @@ export function AiSection() {
         <div className="status" role={test.data.ok ? 'status' : 'alert'}>
           <div className="status__head">
             <Dot tone={test.data.ok ? 'green' : 'red'} />
-            {test.data.ok ? `Claude answered (${test.data.model})` : 'Claude did not answer'}
+            {test.data.ok ? `AI answered (${test.data.model})` : 'The AI provider did not answer'}
           </div>
           {test.data.usage ? (
             <div className="muted small mono">

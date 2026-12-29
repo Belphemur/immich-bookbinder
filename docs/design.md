@@ -30,7 +30,7 @@ The canvases are the visual spec. Their generator and working files (`design/`) 
 ## Template library
 
 Slot tags on the canvas (`n · ratio · role`) map to `packages/layout/src/templates.ts`:
-TitlePage, OneUpFullBleed, OneUpMatted, TwoUp, ThreeUp, FourUpGrid, HeroStrip, Mosaic6, TextPhoto, ContactSheet (justified rows), Colophon (QR to the web viewer), plus ChapterOpener and Cover from the spread boards.
+TitlePage, OneUpFullBleed, OneUpMatted, OneUpPortrait, TwoUp, TwoUpPortraits, ThreeUp, ThreeUpPortraits, ThreeUpPortraitRow, PortraitWithSquares, FourUpGrid, PortraitsAndSquares, HeroStrip, Mosaic6, TextPhoto, ContactSheet (justified rows), Colophon (QR to the web viewer), plus ChapterOpener and Cover from the spread boards.
 
 ## Designer conventions (M6)
 

@@ -7,6 +7,7 @@ import {
   THEMES,
   formatGroup,
   formatIsoRange,
+  targetPhotosFor,
   type BookFormat,
   type SavedPet,
 } from '@bookbinder/shared';
@@ -778,6 +779,7 @@ export function NewBookPage() {
   const [title, setTitle] = useState('');
   const [titleEdited, setTitleEdited] = useState(false);
   const [formatId, setFormatId] = useState(DEFAULT_FORMAT_ID);
+  const [photosInput, setPhotosInput] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
   const theme = THEMES[DEFAULT_THEME_ID];
@@ -889,12 +891,19 @@ export function NewBookPage() {
     if (!title.trim() || !sourceValid) return;
     // A person book features its people unless the user picked others.
     const featuredPersonIds = featured.size > 0 ? [...featured] : source === 'people' ? [...people] : [];
+    const wantedPhotos = Math.floor(Number(photosInput));
+    const targetPhotos = photosInput.trim() && Number.isFinite(wantedPhotos) && wantedPhotos >= 1 ? Math.min(5000, wantedPhotos) : undefined;
     create.mutate(
       {
         title: title.trim(),
         formatId,
         themeId: DEFAULT_THEME_ID,
-        rules: { sources: buildSources(), targetPages: TARGET_PAGES, featuredPersonIds },
+        rules: {
+          sources: buildSources(),
+          targetPages: TARGET_PAGES,
+          ...(targetPhotos !== undefined ? { targetPhotos } : {}),
+          featuredPersonIds,
+        },
       },
       { onSuccess: (book) => navigate(`/books/${encodeURIComponent(book.id)}/review`) },
     );
@@ -1160,6 +1169,24 @@ export function NewBookPage() {
                   ) : null}
                 </strong>
               </div>
+              <Field
+                label="Photos in the book"
+                hint={`Leave empty for the automatic count (about ${targetPhotosFor(TARGET_PAGES)} for ${TARGET_PAGES} pages); change it any time on Review.`}
+              >
+                {({ id, describedBy }) => (
+                  <TextInput
+                    id={id}
+                    type="number"
+                    min={1}
+                    max={5000}
+                    step={1}
+                    placeholder="Automatic"
+                    value={photosInput}
+                    onChange={(e) => setPhotosInput(e.target.value)}
+                    aria-describedby={describedBy}
+                  />
+                )}
+              </Field>
               <div className="divider" />
               <div className="muted small" style={{ lineHeight: 1.5 }}>
                 Creating the book fetches the photos and scores every one; the review page then shows what is

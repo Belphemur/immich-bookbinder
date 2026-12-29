@@ -47,7 +47,7 @@ describe('ai helpers', () => {
     const other = { ...base, assetId: 'o', clusterRank: 2, decision: 'auto-out' as const, autoDecision: 'auto-out' as const, reasons: [{ kind: 'duplicate' as const, text: 'dup', assetId: 'w' }] };
     const [chosen, demoted] = swapWinner(winner, other, 'eyes open');
     expect(chosen).toMatchObject({ assetId: 'o', clusterRank: 0, decision: 'auto-in' });
-    expect(chosen!.reasons[0]).toEqual({ kind: 'ai', text: 'Claude picked this frame of the burst: eyes open', assetId: 'w' });
+    expect(chosen!.reasons[0]).toEqual({ kind: 'ai', text: 'AI picked this frame of the burst: eyes open', assetId: 'w' });
     expect(demoted).toMatchObject({ assetId: 'w', clusterRank: 2, decision: 'auto-out' });
     expect(demoted!.reasons[0]!.assetId).toBe('o');
   });
@@ -87,10 +87,10 @@ describe('Claude features against the fakes', () => {
   it('refuses every feature until Claude is enabled with a key, and tests the key', async () => {
     expect((await job('captions')).statusCode).toBe(409);
     const off = await t.app.inject({ method: 'PUT', url: '/api/settings/ai', headers: { cookie }, payload: { enabled: true } });
-    expect(off.json().ai).toEqual({ enabled: true, apiKeySet: false, model: 'claude-opus-5-6' });
+    expect(off.json().ai).toEqual({ enabled: true, apiKeySet: false, model: 'claude-opus-5-6', protocol: 'anthropic', headersSet: false });
     expect((await job('captions')).statusCode).toBe(409);
     const bad = await t.app.inject({ method: 'PUT', url: '/api/settings/ai', headers: { cookie }, payload: { enabled: true, apiKey: 'bad-key', model: 'claude-sonnet-5-6' } });
-    expect(bad.json().ai).toEqual({ enabled: true, apiKeySet: true, model: 'claude-sonnet-5-6' });
+    expect(bad.json().ai).toEqual({ enabled: true, apiKeySet: true, model: 'claude-sonnet-5-6', protocol: 'anthropic', headersSet: false });
     expect(JSON.stringify(bad.json())).not.toContain('bad-key');
     const failed = (await t.app.inject({ method: 'POST', url: '/api/ai/test', headers: { cookie } })).json();
     expect(failed.ok).toBe(false);
@@ -224,5 +224,67 @@ describe('Claude features against the fakes', () => {
     expect(failed.status).toBe('error');
     expect(failed.error).toMatch(/529/);
     claude.failNext.count = 0;
+  });
+
+  it('works with OpenAI-compatible and non-Claude Anthropic-compatible providers', async () => {
+    // OpenAI-compatible endpoint (e.g. OpenCode Go's /openai/v1 or OpenAI itself) plus custom headers.
+    const saved = await t.app.inject({
+      method: 'PUT',
+      url: '/api/settings/ai',
+      headers: { cookie },
+      payload: {
+        enabled: true,
+        protocol: 'openai',
+        baseUrl: `${claude.url}/v1`,
+        model: 'minimax-m3',
+        apiKey: 'sk-go-test',
+        headers: { 'x-opencode-session': 'session-123' },
+      },
+    });
+    expect(saved.json().ai).toEqual({
+      enabled: true,
+      apiKeySet: true,
+      model: 'minimax-m3',
+      protocol: 'openai',
+      baseUrl: `${claude.url}/v1`,
+      headersSet: true,
+    });
+    expect(JSON.stringify(saved.json())).not.toContain('sk-go-test');
+    const openaiOk = (await t.app.inject({ method: 'POST', url: '/api/ai/test', headers: { cookie } })).json();
+    expect(openaiOk).toMatchObject({ ok: true, model: 'minimax-m3' });
+    const openaiReq = claude.requests.at(-1)!;
+    expect(openaiReq.protocol).toBe('openai');
+    expect(openaiReq.model).toBe('minimax-m3');
+    expect(openaiReq.headers?.authorization).toBe('Bearer sk-go-test');
+    expect(openaiReq.headers?.['x-opencode-session']).toBe('session-123');
+
+    // A non-Claude model on an Anthropic-compatible endpoint gets prompt JSON instead of structured output.
+    await t.app.inject({
+      method: 'PUT',
+      url: '/api/settings/ai',
+      headers: { cookie },
+      payload: { enabled: true, protocol: 'anthropic', baseUrl: claude.url, model: 'qwen3.7-max', headers: {} },
+    });
+    const plainOk = (await t.app.inject({ method: 'POST', url: '/api/ai/test', headers: { cookie } })).json();
+    expect(plainOk).toMatchObject({ ok: true, model: 'qwen3.7-max' });
+    const plainReq = claude.requests.at(-1)!;
+    expect(plainReq.protocol).toBe('anthropic');
+    expect(plainReq.task).toBe('foreword');
+    expect(plainReq.text).toContain('JSON Schema');
+
+    // Clearing the base URL and extra headers removes them from the stored settings.
+    const cleared = await t.app.inject({
+      method: 'PUT',
+      url: '/api/settings/ai',
+      headers: { cookie },
+      payload: { enabled: true, model: 'claude-sonnet-5-6', baseUrl: '', headers: {} },
+    });
+    expect(cleared.json().ai).toEqual({
+      enabled: true,
+      apiKeySet: true,
+      model: 'claude-sonnet-5-6',
+      protocol: 'anthropic',
+      headersSet: false,
+    });
   });
 });

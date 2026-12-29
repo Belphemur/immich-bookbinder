@@ -1,6 +1,6 @@
 import { memo, useMemo } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { FORMAT_PRESETS, formatIsoRange, hasCover, targetPhotosFor, type Book, type BookAsset, type SelectionSource } from '@bookbinder/shared';
+import { FORMAT_PRESETS, formatIsoRange, hasCover, targetPhotosForRules, type Book, type BookAsset, type SelectionSource } from '@bookbinder/shared';
 import { dateRangeLabel, PageView, bookMetaFor, toSpreads } from '@bookbinder/pages';
 import { PageHeader } from '../components/Shell.tsx';
 import { Button, Chip, LinkButton, Note, Skeleton } from '../components/ui.tsx';
@@ -225,7 +225,7 @@ export function BookDetailPage() {
             ) : (
               <>
                 Nothing is selected yet. <strong>Select photos</strong> pulls the photos from Immich, scores every one for sharpness, exposure, people and composition, collapses
-                bursts and picks about {formatNumber(targetPhotosFor(b.rules?.targetPages ?? 48))} for a {b.rules?.targetPages ?? 48}-page book (fewer when it gets chapters). Every pick is explained and
+                bursts and picks about {formatNumber(targetPhotosForRules(b.rules ?? { targetPages: 48 }))} for a {b.rules?.targetPages ?? 48}-page book (or the photo count you chose, and fewer when it gets chapters). Every pick is explained and
                 reversible.
               </>
             )}

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AiProtocol } from './ai.js';
 import { OrderStatus } from './book.js';
 
 /** Request/response shapes shared by apps/server and apps/web. */
@@ -148,7 +149,14 @@ export const SettingsView = z.object({
     /** The address of the last order, pre-filled on the next one. */
     lastAddress: ShippingAddress.optional(),
   }),
-  ai: z.object({ enabled: z.boolean(), apiKeySet: z.boolean(), model: z.string().default('claude-opus-5-6') }),
+  ai: z.object({
+    enabled: z.boolean(),
+    apiKeySet: z.boolean(),
+    model: z.string().default('claude-opus-5-6'),
+    protocol: AiProtocol.default('anthropic'),
+    baseUrl: z.string().optional(),
+    headersSet: z.boolean().default(false),
+  }),
   pets: z.array(SavedPet).default([]),
   notifications: NotificationSettingsView.default(() => NotificationSettingsView.parse({ configured: false })),
   publicUrl: z.string().optional(),

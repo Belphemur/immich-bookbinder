@@ -27,7 +27,7 @@ function describe(job: AiJob): string {
   }
 }
 
-/** Book page → Claude (M7): the three opt-in jobs with their usage and estimated cost. */
+/** Book page → AI provider (M7): the three opt-in jobs with their usage and estimated cost. */
 export function AiCard({ book, disabled }: { book: Book; disabled: boolean }) {
   const settings = useSettings();
   const ai = settings.data?.ai;
@@ -42,7 +42,7 @@ export function AiCard({ book, disabled }: { book: Book; disabled: boolean }) {
   const total = (jobs.data ?? []).reduce((n, j) => n + (j.usage?.costUsd ?? 0), 0);
   const hasForeword = book.pages.some((p) => p.templateId === 'title-page' && p.slots.some((s) => s.slotId === 'foreword' && s.text));
   const run = (kind: AiJobKind) => {
-    if (kind === 'foreword' && hasForeword && !window.confirm('Replace the foreword on the title page with a new one from Claude?')) return;
+    if (kind === 'foreword' && hasForeword && !window.confirm('Replace the foreword on the title page with a new one from the AI provider?')) return;
     start.mutate({ kind, overwrite: kind === 'foreword' && hasForeword });
   };
   const busy = Boolean(active) || start.isPending;
@@ -51,7 +51,7 @@ export function AiCard({ book, disabled }: { book: Book; disabled: boolean }) {
     <section className="card card--pad stack" aria-labelledby="ai-title">
       <div className="row row--between" style={{ alignItems: 'flex-start' }}>
         <h2 className="h2" id="ai-title">
-          <Icon name="sparkles" size={16} /> Claude
+          <Icon name="sparkles" size={16} /> AI
         </h2>
         {settings.isSuccess ? (
           ready ? (
@@ -65,7 +65,7 @@ export function AiCard({ book, disabled }: { book: Book; disabled: boolean }) {
       </div>
       {!ready && settings.isSuccess ? (
         <div className="muted small">
-          Optional captions, chapter titles, burst picks and a foreword, written by Claude with your own API key. Only small thumbnails, dates and places
+          Optional captions, chapter titles, burst picks and a foreword, written by your AI provider with your own API key. Only small thumbnails, dates and places
           are sent. <Link to="/settings">Turn it on in Settings.</Link>
         </div>
       ) : (

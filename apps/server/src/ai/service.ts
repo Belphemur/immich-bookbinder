@@ -142,19 +142,29 @@ export class AiService {
     return this.queue;
   }
 
+  private clientFor(ai: ReturnType<SettingsStore['getAi']>): AiClient {
+    return new AiClient({
+      apiKey: ai.apiKey ?? '',
+      model: ai.model,
+      protocol: ai.protocol,
+      baseUrl: this.deps.baseUrl ?? ai.baseUrl,
+      headers: ai.headers,
+    });
+  }
+
   /** The configured client, or a 409 explaining what is missing. */
   requireClient(): AiClient {
     const ai = this.deps.settings.getAi();
-    if (!ai.enabled) throw new AiServiceError(409, 'Claude features are off. Turn them on in Settings and add your API key.');
-    if (!ai.apiKey) throw new AiServiceError(409, 'No Anthropic API key is saved. Add one in Settings.');
-    return new AiClient({ apiKey: ai.apiKey, model: ai.model, baseUrl: this.deps.baseUrl });
+    if (!ai.enabled) throw new AiServiceError(409, 'AI features are off. Turn them on in Settings and add your API key.');
+    if (!ai.apiKey) throw new AiServiceError(409, 'No AI API key is saved. Add one in Settings.');
+    return this.clientFor(ai);
   }
 
   /** One tiny request with the stored key (Settings → Test). */
   async test(): Promise<{ ok: boolean; model: string; error?: string; usage?: AiUsage }> {
     const ai = this.deps.settings.getAi();
     if (!ai.apiKey) return { ok: false, model: ai.model, error: 'No API key is saved.' };
-    const client = new AiClient({ apiKey: ai.apiKey, model: ai.model, baseUrl: this.deps.baseUrl });
+    const client = this.clientFor(ai);
     try {
       const r = await client.ask({ system: 'Answer with the JSON requested.', text: 'Say hello in one word as {"foreword": "..."}.', schema: ForewordAnswer, maxTokens: 64 });
       return { ok: true, model: ai.model, usage: { inputTokens: r.usage.inputTokens, outputTokens: r.usage.outputTokens, requests: 1, costUsd: estimateAiCost(ai.model, r.usage.inputTokens, r.usage.outputTokens) } };
@@ -411,8 +421,8 @@ export function burstUnchanged(seen: readonly Candidate[], fresh: ReadonlyMap<st
 /** The candidates of a burst after Claude chose `chosen` over the engine's `winner`: ranks and decisions swap, each carries an `ai` reason pointing at the other. */
 export function swapWinner(winner: Candidate, chosen: Candidate, reason: string): Candidate[] {
   return [
-    { ...chosen, clusterRank: 0, decision: winner.decision, reasons: [{ kind: 'ai', text: `Claude picked this frame of the burst: ${reason}`, assetId: winner.assetId }, ...chosen.reasons] },
-    { ...winner, clusterRank: chosen.clusterRank, decision: chosen.decision, reasons: [{ kind: 'ai', text: 'Claude preferred another frame of this burst.', assetId: chosen.assetId }, ...winner.reasons] },
+    { ...chosen, clusterRank: 0, decision: winner.decision, reasons: [{ kind: 'ai', text: `AI picked this frame of the burst: ${reason}`, assetId: winner.assetId }, ...chosen.reasons] },
+    { ...winner, clusterRank: chosen.clusterRank, decision: chosen.decision, reasons: [{ kind: 'ai', text: 'AI preferred another frame of this burst.', assetId: chosen.assetId }, ...winner.reasons] },
   ];
 }
 
