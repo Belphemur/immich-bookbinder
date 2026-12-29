@@ -32,6 +32,7 @@ export const selectionRoutes: FastifyPluginAsync = async (app) => {
       targetPages,
       dayGrouping: rules?.dayGrouping,
       dayGroupingDays: rules?.dayGroupingDays,
+      kidBirthday: rules?.kidBirthday,
     });
     const chapters: ChapterSummary[] = plan.map((c) => ({
       id: c.id,

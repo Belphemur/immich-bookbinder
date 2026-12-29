@@ -95,6 +95,7 @@ export async function layoutBook(
     targetPages: book.rules.targetPages,
     dayGrouping: book.rules.dayGrouping,
     dayGroupingDays: book.rules.dayGroupingDays,
+    kidBirthday: book.rules.kidBirthday,
   });
   const chapterOf = chapterIndex(plan);
   const result = paginate(
@@ -110,7 +111,13 @@ export async function layoutBook(
     {
       format,
       targetPages: Math.max(1, book.rules.targetPages - custom.length),
-      chapters: plan.map((c) => ({ id: c.id, title: c.title, subtitle: c.subtitle, opener: !openedByHand.has(c.id) })),
+      chapters: plan.map((c) => ({
+        id: c.id,
+        title: c.title,
+        subtitle: c.subtitle,
+        opener: !openedByHand.has(c.id),
+        ...(c.anchor ? { anchor: c.anchor } : {}),
+      })),
       titlePage: !customTitle,
       colophon: !customColophon,
     },

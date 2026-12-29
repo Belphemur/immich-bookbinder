@@ -5,6 +5,7 @@ import { getTemplate } from './templates.js';
 import {
   assignPhotos,
   BLANK_TEMPLATE_ID,
+  chooseChapterHero,
   chooseTemplate,
   COLOPHON_TEMPLATE_ID,
   DEFAULT_BODY_TEMPLATES,
@@ -286,6 +287,17 @@ describe('chapters', () => {
     expect(Math.abs(result.pages.length - 48)).toBeLessThanOrEqual(6);
     expect(isOpenerTemplate('chapter-title')).toBe(true);
     expect(isOpenerTemplate('two-up')).toBe(false);
+  });
+
+  it('prefers a chapter hero taken near the kid milestone anchor', () => {
+    const photos: PhotoInput[] = [
+      { id: 'far-high', ratio: 1, takenAt: '2026-01-28T10:00:00Z', score: 0.99 },
+      { id: 'near-low', ratio: 1, takenAt: '2026-01-04T10:00:00Z', score: 0.3 },
+      { id: 'near-high', ratio: 1, takenAt: '2026-01-05T10:00:00Z', score: 0.7 },
+    ];
+    expect(chooseChapterHero(photos, '2026-01-03')?.id).toBe('near-high');
+    // Without an anchor the highest score still wins.
+    expect(chooseChapterHero(photos)?.id).toBe('far-high');
   });
 
   it('ignores chapter ids that are not in the plan and works without chapters as before', () => {

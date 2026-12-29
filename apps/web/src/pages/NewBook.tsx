@@ -495,7 +495,10 @@ function PersonTile({
           <Icon name="people" />
         )}
       </span>
-      <span className="person__name">{person.name || 'Unnamed'}</span>
+      <span className="person__name" title={person.birthDate ? `Birthday in Immich: ${person.birthDate}` : undefined}>
+        {person.name || 'Unnamed'}
+        {person.birthDate ? <span className="muted small"> · {person.birthDate}</span> : null}
+      </span>
     </label>
   );
 }
@@ -772,6 +775,10 @@ export function NewBookPage() {
   const [tripSuggestion, setTripSuggestion] = useState<TripSuggestion | undefined>(undefined);
   const [people, setPeople] = useState<Set<string>>(() => new Set());
   const [peopleNames, setPeopleNames] = useState<Map<string, string>>(() => new Map());
+  const [peopleDetails, setPeopleDetails] = useState<Map<string, PersonSummary>>(() => new Map());
+  const [kidMode, setKidMode] = useState(false);
+  const [kidPersonId, setKidPersonId] = useState('');
+  const [kidBirthday, setKidBirthday] = useState('');
   const [smart, setSmart] = useState({ query: '', limit: 200 });
   const [petIds, setPetIds] = useState<Set<string>>(() => new Set());
   const [petsChosen, setPetsChosen] = useState<SavedPet[]>([]);
@@ -785,6 +792,14 @@ export function NewBookPage() {
   const theme = THEMES[DEFAULT_THEME_ID];
   const format = FORMAT_PRESETS[formatId];
   const albumIds = selectedAlbums.map((a) => a.id);
+  const selectedWithBirthday = useMemo(
+    () =>
+      [...people]
+        .map((id) => peopleDetails.get(id))
+        .filter((p): p is PersonSummary => Boolean(p?.birthDate))
+        .sort((a, b) => (b.birthDate ?? '').localeCompare(a.birthDate ?? '')),
+    [people, peopleDetails],
+  );
 
   const suggestTitle = (t: string) => {
     if (!titleEdited) setTitle(t);
@@ -800,6 +815,7 @@ export function NewBookPage() {
   };
   const onPeople = (next: Set<string>, list: PersonSummary[]) => {
     setPeople(next);
+    setPeopleDetails(new Map(list.map((p) => [p.id, p])));
     const names = new Map(list.map((p) => [p.id, p.name]));
     setPeopleNames(names);
     const chosen = [...next].map((id) => names.get(id)).filter((n): n is string => Boolean(n));
@@ -857,7 +873,9 @@ export function NewBookPage() {
               ? 'Pick at least one pet.'
               : 'Describe what to search for.';
   const titleError = submitted && !title.trim() ? 'Give the book a title.' : undefined;
-  const canCreate = title.trim().length > 0 && sourceValid && !create.isPending;
+  const kidBirthdayValid = /^\d{4}-\d{2}-\d{2}$/.test(kidBirthday);
+  const kidBirthdayError = submitted && kidMode && !kidBirthdayValid ? "Enter the kid's birthday." : undefined;
+  const canCreate = title.trim().length > 0 && sourceValid && (!kidMode || kidBirthdayValid) && !create.isPending;
 
   const buildSources = (): SourceInput[] => {
     if (source === 'pet') return petsChosen.map((p) => ({ kind: 'pet', name: p.name, query: p.query, exampleAssetIds: p.exampleAssetIds, limit: smart.limit }));
@@ -902,6 +920,7 @@ export function NewBookPage() {
           sources: buildSources(),
           targetPages: TARGET_PAGES,
           ...(targetPhotos !== undefined ? { targetPhotos } : {}),
+          ...(kidMode && kidBirthdayValid ? { chapters: 'kid' as const, kidBirthday } : {}),
           featuredPersonIds,
         },
       },
@@ -1188,9 +1207,77 @@ export function NewBookPage() {
                 )}
               </Field>
               <div className="divider" />
+              <div className="stack" style={{ gap: 8 }}>
+                <label className="row small" style={{ gap: 8, alignItems: 'flex-start' }}>
+                  <input
+                    type="checkbox"
+                    checked={kidMode}
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      setKidMode(on);
+                      if (on) {
+                        const pick = selectedWithBirthday[0];
+                        if (pick?.birthDate) {
+                          setKidPersonId(pick.id);
+                          setKidBirthday(pick.birthDate);
+                        }
+                      }
+                    }}
+                  />
+                  <span>
+                    <strong>Kid book</strong>
+                    <span className="muted"> — monthly spreads from the birthday under 1 year, every 3 months to 6 years, then usual clustering.</span>
+                  </span>
+                </label>
+                {kidMode ? (
+                  <>
+                    {selectedWithBirthday.length > 1 ? (
+                      <Field label="Kid (from Immich)">
+                        {({ id }) => (
+                          <Select
+                            id={id}
+                            value={kidPersonId}
+                            onChange={(e) => {
+                              const id = e.target.value;
+                              setKidPersonId(id);
+                              const person = peopleDetails.get(id);
+                              if (person?.birthDate) setKidBirthday(person.birthDate);
+                            }}
+                          >
+                            {selectedWithBirthday.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name || 'Unnamed'} · {p.birthDate}
+                              </option>
+                            ))}
+                          </Select>
+                        )}
+                      </Field>
+                    ) : selectedWithBirthday[0]?.birthDate ? (
+                      <div className="muted small">
+                        Birthday from Immich: {selectedWithBirthday[0].name || 'Unnamed'} · {selectedWithBirthday[0].birthDate}
+                      </div>
+                    ) : (
+                      <div className="muted small">No birthday found on the selected people in Immich; enter it here.</div>
+                    )}
+                    <Field label="Birthday" error={kidBirthdayError}>
+                      {({ id, describedBy, invalid }) => (
+                        <TextInput
+                          id={id}
+                          type="date"
+                          value={kidBirthday}
+                          onChange={(e) => setKidBirthday(e.target.value)}
+                          aria-describedby={describedBy}
+                          aria-invalid={invalid || undefined}
+                        />
+                      )}
+                    </Field>
+                  </>
+                ) : null}
+              </div>
+              <div className="divider" />
               <div className="muted small" style={{ lineHeight: 1.5 }}>
                 Creating the book fetches the photos and scores every one; the review page then shows what is
-                in, what is out and why, with chapters by place. You can change every pick.
+                in, what is out and why, with chapters by place or by kid birthday. You can change every pick.
               </div>
             </div>
             {create.isError ? (

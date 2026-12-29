@@ -18,7 +18,7 @@ It is for people who host their own photos and want a book on the shelf without 
 
 - **Finds trips for you.** It spots your days away from home from dates and places, and suggests them as books.
 - **Picks the good ones.** Blurred shots and near-duplicates drop out, and the choice is spread across days and places, so 3,600 holiday photos still fit in one book. [How photos are picked](docs/selection.md)
-- **Lays out a real book.** Chapters by place, opening spreads, optional maps, and crops that keep faces in the picture. Choose from three themes.
+- **Lays out a real book.** Chapters by place, day/period or kid-book milestones (monthly under 1 year from the Immich birthday, every 3 months to 6 years, then usual clustering), opening spreads, optional maps, and crops that keep faces in the picture. Choose from three themes.
 - **Lets you take over.** Swap, crop, move and rotate photos, add text, and design any page or the cover by hand, with undo.
 - **Makes PDFs that print shops accept.** All 46 CEWE FOTOBUCH products, Lulu hardcovers, or your own printer. Fonts are embedded, photos are sized for 300 ppi, and a check warns you before you order. [Print details](docs/print-specs.md)
 - **Helps you order.** For CEWE, it names the product and gives you the two PDFs to upload. Lulu orders are quoted, placed and tracked in the app; you pay on lulu.com.

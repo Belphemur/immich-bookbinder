@@ -5,7 +5,7 @@ import { z } from 'zod';
  * paginator (chapter openers) and the review page all agree on the same chapters for a book.
  */
 
-export const ChapterMode = z.enum(['auto', 'places', 'days', 'none']);
+export const ChapterMode = z.enum(['auto', 'places', 'days', 'kid', 'none']);
 export type ChapterMode = z.infer<typeof ChapterMode>;
 
 /** How `mode: 'days'` groups calendar days into chapters. */
@@ -34,6 +34,8 @@ export interface ChapterPlan {
   country?: string;
   startsAt?: string;
   endsAt?: string;
+  /** For kid-book milestone chapters: the date the chapter is built around (birthday anniversary). */
+  anchor?: string;
   /** Chronological. */
   photoIds: string[];
 }
@@ -48,6 +50,8 @@ export interface ChapterOptions {
   dayGrouping?: DayGrouping | undefined;
   /** Days per bucket when `dayGrouping` is 'custom' (default 7). */
   dayGroupingDays?: number | undefined;
+  /** Kid book mode (`mode: 'kid'`): the child's birthday, YYYY-MM-DD (required for kid mode). */
+  kidBirthday?: string | undefined;
 }
 
 /** Most chapters a book of `targetPages` gets: one per 8 pages, between 1 and 12. */
@@ -314,6 +318,121 @@ function mode<T extends string>(values: Iterable<T | undefined>): T | undefined 
   return total > 0 ? best : undefined;
 }
 
+function addMonthsYmd(ymd: string, months: number): string {
+  const [y, m, d] = ymd.split('-').map(Number) as [number, number, number];
+  const total = y * 12 + (m - 1) + months;
+  const ny = Math.floor(total / 12);
+  const nm = ((total % 12) + 12) % 12 + 1;
+  const lastDay = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  const nd = Math.min(d, lastDay);
+  return `${String(ny).padStart(4, '0')}-${String(nm).padStart(2, '0')}-${String(nd).padStart(2, '0')}`;
+}
+
+interface KidWindow {
+  start: string;
+  end: string;
+  title: string;
+  anchor: string;
+}
+
+/** Month windows from birth to 1 year (anchored on the birthday day), then quarters to 6 years. */
+function kidWindows(birthday: string): KidWindow[] {
+  const windows: KidWindow[] = [
+    { start: birthday, end: addMonthsYmd(birthday, 1), title: 'Newborn', anchor: birthday },
+  ];
+  for (let k = 1; k < 12; k++) {
+    windows.push({
+      start: addMonthsYmd(birthday, k),
+      end: addMonthsYmd(birthday, k + 1),
+      title: k === 1 ? '1 month' : `${k} months`,
+      anchor: addMonthsYmd(birthday, k),
+    });
+  }
+  for (let k = 12; k < 72; k += 3) {
+    windows.push({
+      start: addMonthsYmd(birthday, k),
+      end: addMonthsYmd(birthday, k + 3),
+      title: `Months ${k}–${k + 3}`,
+      anchor: addMonthsYmd(birthday, k),
+    });
+  }
+  return windows;
+}
+
+function planKidChapters(sorted: readonly ChapterPhoto[], opts: ChapterOptions): ChapterPlan[] {
+  const birthday = opts.kidBirthday;
+  if (!birthday || !/^\d{4}-\d{2}-\d{2}$/.test(birthday)) return [];
+  const windows = kidWindows(birthday);
+  const places = placeKeys(sorted);
+  const byPlace = (p: ChapterPhoto): string | undefined => places.get(p.id);
+
+  const pre: ChapterPhoto[] = [];
+  const buckets = new Map<number, ChapterPhoto[]>();
+  const older: ChapterPhoto[] = [];
+  const undated: ChapterPhoto[] = [];
+  const sixYear = addMonthsYmd(birthday, 72);
+  for (const p of sorted) {
+    const day = dayKeyOf(p.takenAt);
+    if (!day) {
+      undated.push(p);
+      continue;
+    }
+    if (day < birthday) {
+      pre.push(p);
+      continue;
+    }
+    if (day >= sixYear) {
+      older.push(p);
+      continue;
+    }
+    const idx = windows.findIndex((w) => day >= w.start && day < w.end);
+    if (idx >= 0) {
+      const bucket = buckets.get(idx);
+      if (bucket) bucket.push(p);
+      else buckets.set(idx, [p]);
+    } else older.push(p);
+  }
+
+  const chapters: Array<Omit<ChapterPlan, 'id'>> = [];
+  const chapterFor = (photos: readonly ChapterPhoto[], title: string, anchor?: string): Omit<ChapterPlan, 'id'> => {
+    const span = dateSpan(photos);
+    const place = mode(photos.map(byPlace));
+    const country = mode(photos.map((p) => clean(p.country)));
+    return {
+      title,
+      subtitle: [formatIsoRange(span.startsAt, span.endsAt), place].filter(Boolean).join(' · '),
+      ...(place ? { place } : {}),
+      ...(country ? { country } : {}),
+      ...(anchor ? { anchor } : {}),
+      ...span,
+      photoIds: photos.map((p) => p.id),
+    };
+  };
+
+  if (pre.length > 0) chapters.push(chapterFor(pre, 'Before birth', birthday));
+  for (let i = 0; i < windows.length; i++) {
+    const photos = buckets.get(i);
+    if (photos && photos.length > 0) chapters.push(chapterFor(photos, windows[i]!.title, windows[i]!.anchor));
+  }
+  if (older.length > 0) {
+    // At 6 years and over, fall back to the usual place-run clustering.
+    const fallback = planChapters(older, { ...opts, mode: 'places' });
+    for (const c of fallback) {
+      chapters.push({
+        title: c.title,
+        subtitle: c.subtitle,
+        ...(c.place ? { place: c.place } : {}),
+        ...(c.country ? { country: c.country } : {}),
+        ...(c.startsAt ? { startsAt: c.startsAt } : {}),
+        ...(c.endsAt ? { endsAt: c.endsAt } : {}),
+        photoIds: c.photoIds,
+      });
+    }
+  }
+  if (undated.length > 0) chapters.push(chapterFor(undated, 'Undated'));
+  return chapters.map((c, i) => ({ id: `ch${i + 1}`, ...c }));
+}
+
 /**
  * Splits a book's photos into chapters.
  *
@@ -322,12 +441,17 @@ function mode<T extends string>(values: Iterable<T | undefined>): T | undefined 
  *   neighbour, and the count is capped at one chapter per 8 target pages. A book that is one place
  *   from start to end gets no chapters.
  * - `days`: runs of calendar days, merged the same way; titles read "Day 3" / "Days 3–4".
+ * - `kid`: chapters follow the child's birthday: monthly windows anchored on the birthday day
+ *   under 1 year (Newborn, 1 month, …), 3-month windows from 1 to 6 years, then usual place
+ *   clustering; each chapter carries the milestone date as `anchor`.
  * - `none`: no chapters.
  *
  * Returns [] whenever a single chapter would result; the title page then carries the book.
  */
 export function planChapters(photos: readonly ChapterPhoto[], opts: ChapterOptions): ChapterPlan[] {
-  if (opts.mode === 'none' || photos.length < MIN_PHOTOS_FOR_CHAPTERS) return [];
+  if (opts.mode === 'none' || photos.length === 0) return [];
+  if (opts.mode === 'kid') return planKidChapters(chronological(photos), opts);
+  if (photos.length < MIN_PHOTOS_FOR_CHAPTERS) return [];
   const sorted = chronological(photos);
   const n = sorted.length;
   const minRun = Math.max(3, Math.ceil((opts.minShare ?? 0.03) * n));

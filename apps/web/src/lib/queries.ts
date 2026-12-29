@@ -30,7 +30,15 @@ export type AlbumSummary = z.infer<typeof AlbumSummary>;
 export const AlbumList = z.array(AlbumSummary);
 
 export const PeopleResponse = z.object({
-  people: z.array(z.object({ id: z.string(), name: z.string(), thumbnailUrl: z.string().optional() })),
+  people: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      /** Immich person birth date, YYYY-MM-DD, when set. */
+      birthDate: z.string().nullable().optional(),
+      thumbnailUrl: z.string().optional(),
+    }),
+  ),
   total: z.number().int().nonnegative(),
 });
 export type PeopleResponse = z.infer<typeof PeopleResponse>;

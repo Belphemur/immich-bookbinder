@@ -39,6 +39,7 @@ export function buildSelection(inputs: readonly SelectionInput[], opts: Selectio
     targetPages: rules.targetPages,
     dayGrouping: rules.dayGrouping,
     dayGroupingDays: rules.dayGroupingDays,
+    kidBirthday: rules.kidBirthday,
   });
   const chapterOf = chapterIndex(chapters);
   const target = Math.max(1, opts.targetPhotos ?? targetPhotosForRules(rules, chapters.length));
@@ -85,7 +86,9 @@ export function buildSelection(inputs: readonly SelectionInput[], opts: Selectio
       score: s.scores.composite,
       takenAt: s.input.asset.takenAt,
       place: s.input.asset.city,
-      chapter: chapter ? { id: chapter.id, title: chapter.title } : undefined,
+      chapter: chapter
+        ? { id: chapter.id, title: chapter.title, ...(chapter.anchor ? { anchor: chapter.anchor } : {}) }
+        : undefined,
       isFavorite: s.input.asset.isFavorite,
       personIds: s.input.asset.people.map((p) => p.id),
       eligible: (c?.rank ?? 0) === 0 && !(rules.skipBlurry && s.blurry) && !s.uncaptioned,

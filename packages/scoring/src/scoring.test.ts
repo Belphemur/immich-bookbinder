@@ -260,6 +260,27 @@ describe('pickPhotos', () => {
     expect(overBudget[0]!.reasons[0]!.text).toMatch(/Lisbon already has \d+ of about \d+ highlights/);
   });
 
+  it('keeps a milestone photo close to an anchored kid chapter even when it scores lower', () => {
+    const anchored = [
+      ...Array.from({ length: 8 }, (_, i) =>
+        item(`far${i}`, 0.95 - i * 0.01, at(20, 9 + i), {
+          chapter: { id: 'm', title: '2 months', anchor: '2026-05-10' },
+        }),
+      ),
+      item('near', 0.3, at(11, 9), { chapter: { id: 'm', title: '2 months', anchor: '2026-05-10' } }),
+      item('near-farther', 0.45, at(12, 9), { chapter: { id: 'm', title: '2 months', anchor: '2026-05-10' } }),
+    ];
+    const r = pickPhotos(anchored, { ...base, target: 6, variety: 0.8, spreadAcrossDays: false });
+    const ids = pickedIds(r);
+    expect(ids).toHaveLength(6);
+    // Within the 7-day milestone window the higher-scoring photo wins; far-away top scores stay out of the guarantee.
+    expect(ids).toContain('near-farther');
+    expect(r.decisions.get('near-farther')?.reasons[0]).toMatchObject({
+      kind: 'chapter',
+      text: 'Milestone photo for the chapter, taken close to 2026-05-10.',
+    });
+  });
+
   it('guarantees a featured person by swapping out the weakest pick', () => {
     const withPerson = items.map((i) => (i.id === 'c4' ? { ...i, personIds: ['grandma'], score: 0.2 } : i));
     const r = pickPhotos(withPerson, { ...base, featuredPersonIds: ['grandma'] });

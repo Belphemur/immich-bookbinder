@@ -19,6 +19,8 @@ export interface PaginateChapter {
   id: string;
   title: string;
   subtitle?: string | undefined;
+  /** Kid-book milestone date (YYYY-MM-DD): the chapter hero prefers photos taken near it. */
+  anchor?: string | undefined;
   /**
    * False when the opener spread already exists outside the paginator (a hand-designed opener page
    * kept through a re-layout, M6): the chapter's photos are still laid out as one run carrying the
@@ -186,15 +188,36 @@ export function chooseTemplate(
   return best;
 }
 
+/** Days between a photo's capture date and a chapter anchor date; Infinity without either. */
+function anchorDistance(takenAt: string | undefined, anchor: string | undefined): number {
+  if (!anchor || !takenAt) return Number.POSITIVE_INFINITY;
+  const day = takenAt.slice(0, 10);
+  return Math.abs(Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${anchor}T00:00:00Z`)) / 86_400_000));
+}
+
 /**
  * The photo that opens a chapter: the best score, nudged towards shapes that fill the full-bleed
- * opener page (square to 3:2). Without scores the best-fitting earliest photo wins.
+ * opener page (square to 3:2). Without scores the best-fitting earliest photo wins. For kid-book
+ * milestone chapters (with an anchor date) the pick is limited to photos taken close to the
+ * milestone (within a week of the anchor, else the closest date) so each monthly spread shows the
+ * baby around that birthday.
  */
-export function chooseChapterHero(photos: readonly PhotoInput[]): PhotoInput {
+export function chooseChapterHero(photos: readonly PhotoInput[], anchor?: string): PhotoInput {
   const slot = photoSlots(getTemplate(CHAPTER_PHOTO_TEMPLATE_ID))[0]!;
-  let best = photos[0]!;
+  let candidates: readonly PhotoInput[] = photos;
+  if (anchor) {
+    const dated = photos
+      .map((p, i) => ({ p, i, d: anchorDistance(p.takenAt, anchor) }))
+      .filter((x) => Number.isFinite(x.d));
+    if (dated.length > 0) {
+      const near = dated.filter((x) => x.d <= 7);
+      const pool = near.length > 0 ? near : dated.filter((x) => x.d === Math.min(...dated.map((y) => y.d)));
+      candidates = pool.map((x) => x.p);
+    }
+  }
+  let best = candidates[0]!;
   let bestCost = Number.POSITIVE_INFINITY;
-  photos.forEach((p, i) => {
+  candidates.forEach((p, i) => {
     const cost = -(p.score ?? 0.5) + 0.12 * aspectCost(p.ratio, slot) + 0.0001 * i;
     if (cost < bestCost) {
       bestCost = cost;
@@ -272,7 +295,7 @@ export function paginate(photos: readonly PhotoInput[], opts: PaginateOptions): 
     if (group.chapter && group.chapter.opener !== false && run.length > 0) {
       // The opener photo must sit on a verso (odd index) so the title faces it on the recto.
       if (pages.length % 2 === 0) push(BLANK_TEMPLATE_ID, []);
-      const hero = chooseChapterHero(run);
+      const hero = chooseChapterHero(run, group.chapter.anchor);
       const opener = push(CHAPTER_PHOTO_TEMPLATE_ID, [{ slotId: 'p1', assetId: hero.id }], chapterId);
       push(CHAPTER_TITLE_TEMPLATE_ID, [], chapterId);
       chapters.push({

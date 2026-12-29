@@ -7,8 +7,8 @@ export interface PickItem {
   takenAt?: string | undefined;
   /** City or other place label used for the (weak) place-spread penalty when there are no chapters. */
   place?: string | undefined;
-  /** Chapter of the book's plan; chapters get highlight budgets like days do. */
-  chapter?: { id: string; title: string } | undefined;
+  /** Chapter of the book's plan; chapters get highlight budgets like days do; kid chapters carry a milestone date. */
+  chapter?: { id: string; title: string; anchor?: string | undefined } | undefined;
   isFavorite: boolean;
   personIds: readonly string[];
   /** False for burst losers and blurry photos: they are never picked automatically. */
@@ -42,6 +42,17 @@ export interface PickResult {
 
 export const dayOf = (takenAt: string | undefined): string => (takenAt ? takenAt.slice(0, 10) : 'undated');
 const hourOf = (takenAt: string | undefined): string => (takenAt ? takenAt.slice(0, 13) : 'undated');
+
+/** How many days a photo is from its chapter's milestone date; Infinity without a date or anchor. */
+export function milestoneDistance(item: Pick<PickItem, 'takenAt' | 'chapter'>): number {
+  const anchor = item.chapter?.anchor;
+  const day = item.takenAt?.slice(0, 10);
+  if (!anchor || !day) return Number.POSITIVE_INFINITY;
+  return Math.abs(Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${anchor}T00:00:00Z`)) / 86_400_000));
+}
+
+/** A milestone photo within this many days of the anchor counts as close to the birthday anniversary. */
+const MILESTONE_NEAR_DAYS = 7;
 
 /** "May 12" for a yyyy-mm-dd key (UTC), "undated photos" otherwise. */
 export function dayLabel(day: string): string {
@@ -188,15 +199,51 @@ export function pickPhotos(items: readonly PickItem[], opts: PickOptions): PickR
   };
 
   // Every chapter with eligible photos keeps at least minPerChapter picks (an opener needs a hero).
+  // Kid-book chapters also keep a photo close to their milestone date (monthly/quarterly birthday).
   if (hasChapters && minPerChapter > 0) {
     const chapterIds = [
       ...new Set(eligibleItems.map((it) => it.chapter?.id).filter((id): id is string => Boolean(id))),
     ];
     for (const chapterId of chapterIds) {
+      const anchor = eligibleItems.find((it) => it.chapter?.id === chapterId && it.chapter.anchor)?.chapter?.anchor;
       while ((picksChapter.get(chapterId) ?? 0) < minPerChapter) {
+        const chapterPool = pool.filter((it) => it.chapter?.id === chapterId);
         let cand: PickItem | undefined;
-        for (const it of pool)
-          if (it.chapter?.id === chapterId && (!cand || it.score > cand.score)) cand = it;
+        let reason: Reason | undefined;
+        const hasMilestone =
+          anchor !== undefined &&
+          [...chosen.values()].some(
+            (c) => c.chapter?.id === chapterId && milestoneDistance(c) <= MILESTONE_NEAR_DAYS,
+          );
+        if (anchor !== undefined && !hasMilestone && chapterPool.length > 0) {
+          const near = chapterPool.filter((it) => milestoneDistance(it) <= MILESTONE_NEAR_DAYS);
+          if (near.length > 0) {
+            for (const it of near) if (!cand || it.score > cand.score) cand = it;
+            reason = {
+              kind: 'chapter',
+              text: `Milestone photo for the chapter, taken close to ${anchor}.`,
+            };
+          } else {
+            for (const it of chapterPool) {
+              if (!cand) {
+                cand = it;
+                continue;
+              }
+              const d = milestoneDistance(it);
+              const cd = milestoneDistance(cand);
+              if (d < cd || (d === cd && it.score > cand.score)) cand = it;
+            }
+            reason = {
+              kind: 'chapter',
+              text: `Closest available photo to the ${anchor} milestone.`,
+            };
+          }
+        } else {
+          for (const it of chapterPool) if (!cand || it.score > cand.score) cand = it;
+          if (cand) {
+            reason = { kind: 'chapter', text: `Best of ${cand.chapter!.title}, kept so the chapter has its opener.` };
+          }
+        }
         if (!cand) break;
         if (chosen.size >= opts.target) {
           const ok = evict(
@@ -208,11 +255,78 @@ export function pickPhotos(items: readonly PickItem[], opts: PickOptions): PickR
           if (!ok) break;
         }
         pool = pool.filter((p) => p.id !== cand!.id);
-        choose(cand, [
-          { kind: 'chapter', text: `Best of ${cand.chapter!.title}, kept so the chapter has its opener.` },
+        choose(cand, [reason!]);
+      }
+    }
+  }
+
+  // Kid-book milestone chapters: keep at least one photo close to the birthday milestone, even
+  // when the chapter already got enough picks from the greedy pass far from that date.
+  const anchoredChapterIds = [
+    ...new Set(
+      eligibleItems
+        .filter((it) => it.chapter?.anchor !== undefined)
+        .map((it) => it.chapter!.id),
+    ),
+  ];
+  for (const chapterId of anchoredChapterIds) {
+    const anchor = eligibleItems.find((it) => it.chapter?.id === chapterId && it.chapter.anchor)!.chapter!.anchor!;
+    const eligibleInChapter = eligibleItems.filter((it) => it.chapter?.id === chapterId);
+    const near = eligibleInChapter.filter((it) => milestoneDistance(it) <= MILESTONE_NEAR_DAYS);
+    const minDistance = near.length > 0 ? 0 : Math.min(...eligibleInChapter.map((it) => milestoneDistance(it)));
+    const candidatePool =
+      near.length > 0
+        ? near
+        : eligibleInChapter.filter((it) => milestoneDistance(it) === minDistance);
+    let cand: PickItem | undefined;
+    for (const it of candidatePool) if (!cand || it.score > cand.score) cand = it;
+    if (!cand) continue;
+    const satisfied =
+      near.length > 0
+        ? [...chosen.values()].some(
+            (c) => c.chapter?.id === chapterId && milestoneDistance(c) <= MILESTONE_NEAR_DAYS,
+          )
+        : [...chosen.values()].some((c) => c.chapter?.id === chapterId && milestoneDistance(c) === minDistance);
+    if (satisfied) continue;
+    const milestoneReason: Reason = {
+      kind: 'chapter',
+      text:
+        near.length > 0
+          ? `Milestone photo for the chapter, taken close to ${anchor}.`
+          : `Closest available photo to the ${anchor} milestone.`,
+    };
+    if (!pool.some((p) => p.id === cand!.id)) {
+      // Already decided another way (e.g. the user removed it); nothing to add.
+      continue;
+    }
+    if (chosen.size >= opts.target) {
+      const ok = evict(
+        (c) =>
+          c.chapter !== undefined &&
+          c.chapter.id !== chapterId &&
+          (picksChapter.get(c.chapter.id) ?? 0) <= minPerChapter,
+        { kind: 'variety', text: 'Swapped out for a photo closer to the chapter birthday milestone.' },
+      );
+      // A same-chapter top-score pick is allowed to make room too: evict only protects other
+      // chapters at their minimum, so the over-quota sort prefers this chapter's weakest plain pick.
+      if (!ok) {
+        // No extra top-score pick elsewhere to drop: swap with a plain chapter pick in the same chapter.
+        const victim = [...chosen.values()]
+          .filter(
+            (c) =>
+              c.chapter?.id === chapterId &&
+              decisions.get(c.id)?.reasons[0]?.kind === 'chapter' &&
+              c.id !== cand!.id,
+          )
+          .sort((a, b) => a.score - b.score)[0];
+        if (!victim) continue;
+        unchoose(victim, [
+          { kind: 'variety', text: 'Swapped out for a photo closer to the chapter birthday milestone.' },
         ]);
       }
     }
+    pool = pool.filter((p) => p.id !== cand!.id);
+    choose(cand, [milestoneReason]);
   }
 
   // Every featured person appears at least once when any eligible photo shows them.

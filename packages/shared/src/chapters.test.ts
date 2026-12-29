@@ -214,6 +214,74 @@ describe('planChapters', () => {
     ).toEqual(['Days 1–14', 'Days 15–28']);
   });
 
+  it('plans kid chapters monthly from the birthday under 1, quarterly 1–6, then usual clustering', () => {
+    const on = (id: string, ymd: string, city = 'Montreal'): ChapterPhoto => ({
+      id,
+      takenAt: `${ymd}T10:00:00.000Z`,
+      city,
+    });
+    const photos = [
+      on('b0', '2025-12-03'),
+      on('b1', '2025-12-20'),
+      on('m1', '2026-01-03'),
+      on('m1b', '2026-01-25'),
+      on('m2', '2026-02-03'),
+      on('m5', '2026-05-03'),
+      on('q12', '2026-12-03'),
+      on('q15', '2027-03-03'),
+    ];
+    const plan = planChapters(photos, { mode: 'kid', targetPages: 48, kidBirthday: '2025-12-03' });
+    expect(plan.map((c) => c.title)).toEqual([
+      'Newborn',
+      '1 month',
+      '2 months',
+      '5 months',
+      'Months 12–15',
+      'Months 15–18',
+    ]);
+    expect(plan[0]!.anchor).toBe('2025-12-03');
+    expect(plan[1]!.anchor).toBe('2026-01-03');
+    expect(plan[2]!.anchor).toBe('2026-02-03');
+    expect(plan[5]!.anchor).toBe('2027-03-03');
+    // Jan 3 is the 1-month birthday, so it opens the "1 month" chapter.
+    expect(plan[1]!.photoIds).toEqual(['m1', 'm1b']);
+    expect(plan.flatMap((c) => c.photoIds)).toHaveLength(photos.length);
+  });
+
+  it('clamps month-end kid birthdays and groups 6+ photos by place as usual', () => {
+    const on = (id: string, ymd: string, city = 'Montreal'): ChapterPhoto => ({
+      id,
+      takenAt: `${ymd}T10:00:00.000Z`,
+      city,
+    });
+    const monthEnd = planChapters(
+      [on('a', '2025-01-31'), on('b', '2025-02-28'), on('c', '2025-03-31')],
+      { mode: 'kid', targetPages: 48, kidBirthday: '2025-01-31' },
+    );
+    expect(monthEnd.map((c) => c.title)).toEqual(['Newborn', '1 month', '2 months']);
+    expect(monthEnd[1]!.anchor).toBe('2025-02-28');
+    expect(monthEnd[2]!.anchor).toBe('2025-03-31');
+
+    const older: ChapterPhoto[] = [
+      ...Array.from({ length: 4 }, (_, i) => on(`l${i}`, `2031-12-0${i + 3}`, 'Lisbon')),
+      ...Array.from({ length: 4 }, (_, i) => on(`p${i}`, `2031-12-1${i}`, 'Porto')),
+    ];
+    const withOlder = planChapters([on('baby', '2025-12-03'), ...older], {
+      mode: 'kid',
+      targetPages: 48,
+      kidBirthday: '2025-12-03',
+    });
+    expect(withOlder.map((c) => c.title)).toEqual(['Newborn', 'Lisbon', 'Porto']);
+    expect(withOlder.flatMap((c) => c.photoIds)).toHaveLength(9);
+    expect(withOlder[0]!.anchor).toBe('2025-12-03');
+    expect(withOlder[1]!.anchor).toBeUndefined();
+  });
+
+  it('returns no kid chapters without a birthday', () => {
+    const photos = trip([{ city: 'Montreal', count: 10, day: 0 }]);
+    expect(planChapters(photos, { mode: 'kid', targetPages: 48 })).toEqual([]);
+  });
+
   it('carries photos without a place along with the current run and lets geo clusters name themselves', () => {
     const photos = trip([
       { city: 'Lisbon', ...LISBON, count: 20, day: 0 },

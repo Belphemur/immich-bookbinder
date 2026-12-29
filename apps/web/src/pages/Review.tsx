@@ -6,7 +6,7 @@ import { PageHeader } from '../components/Shell.tsx';
 import { Icon } from '../components/Icon.tsx';
 import type { IconName } from '../components/Icon.tsx';
 import { Button, Chip, Note, Select, Skeleton, TextInput } from '../components/ui.tsx';
-import { isActiveRun, keys, useBook, useBookAssets, useLayoutBook, useRevertBurst, useSelection, useSetDecisions, useSettings, useStartSelection } from '../lib/queries.ts';
+import { isActiveRun, keys, useBook, useBookAssets, useLayoutBook, usePeople, useRevertBurst, useSelection, useSetDecisions, useSettings, useStartSelection } from '../lib/queries.ts';
 import { errorMessage, isApiError, thumbnailUrl } from '../lib/api.ts';
 import { formatNumber, pluralize } from '../lib/format.ts';
 
@@ -64,6 +64,11 @@ const CHAPTER_MODES: Array<{ id: ChapterMode; name: string; hint: string }> = [
   { id: 'auto', name: 'By place (automatic)', hint: 'One chapter per run of a city or region; none when the whole book is one place.' },
   { id: 'places', name: 'By place', hint: 'Same as automatic.' },
   { id: 'days', name: 'By day / period', hint: 'One chapter per day or run of days, grouped by the period below.' },
+  {
+    id: 'kid',
+    name: 'Kid book (from birthday)',
+    hint: 'Monthly spreads under 1 year anchored on the birthday, every 3 months from 1 to 6 years, then usual clustering.',
+  },
   { id: 'none', name: 'No chapters', hint: 'A continuous book after the title page.' },
 ];
 
@@ -395,6 +400,7 @@ export function ReviewPage() {
   const applyTimer = useRef<number | undefined>(undefined);
 
   const immichReady = Boolean(settings.data?.immich.url && settings.data.immich.apiKeySet);
+  const peopleList = usePeople(immichReady);
   const run = selection.data?.run;
   const running = isActiveRun(run);
   const candidates = useMemo(() => selection.data?.candidates ?? [], [selection.data]);
@@ -405,6 +411,15 @@ export function ReviewPage() {
   const byId = useMemo(() => new Map(candidates.map((c) => [c.assetId, c])), [candidates]);
   const hasChapters = chapters.length > 0;
   const grouping: GroupBy = hasChapters ? groupBy : 'day';
+  const kidBirthdayFromImmich = useMemo(() => {
+    const ids = new Set((rules?.sources ?? []).flatMap((s) => (s.kind === 'people' ? s.personIds : [])));
+    if (ids.size === 0) return undefined;
+    const found = (peopleList.data?.people ?? [])
+      .filter((p) => ids.has(p.id) && p.birthDate)
+      .sort((a, b) => (b.birthDate ?? '').localeCompare(a.birthDate ?? ''));
+    const person = found[0];
+    return person?.birthDate ? { id: person.id, name: person.name, birthDate: person.birthDate } : undefined;
+  }, [rules?.sources, peopleList.data]);
 
   // People seen in the gathered photos, most frequent first, with how many of their photos are picked.
   const peopleStats = useMemo(() => {
@@ -639,7 +654,16 @@ export function ReviewPage() {
               </div>
               <div className="stack" style={{ gap: 8 }}>
                 <div className="label">Chapters</div>
-                <Select value={rules.chapters} onChange={(e) => updateRules({ ...rules, chapters: e.target.value as ChapterMode })} aria-label="Chapter mode">
+                <Select
+                  value={rules.chapters}
+                  onChange={(e) => {
+                    const mode = e.target.value as ChapterMode;
+                    const next = { ...rules, chapters: mode };
+                    if (mode === 'kid' && !next.kidBirthday && kidBirthdayFromImmich) next.kidBirthday = kidBirthdayFromImmich.birthDate;
+                    updateRules(next);
+                  }}
+                  aria-label="Chapter mode"
+                >
                   {CHAPTER_MODES.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.name}
@@ -673,6 +697,30 @@ export function ReviewPage() {
                         aria-label="Days per chapter"
                       />
                     ) : null}
+                  </>
+                ) : null}
+                {rules.chapters === 'kid' ? (
+                  <>
+                    <div className="label" style={{ marginTop: 4 }}>Kid's birthday</div>
+                    <TextInput
+                      type="date"
+                      value={rules.kidBirthday ?? ''}
+                      onChange={(e) => {
+                        const next = { ...rules };
+                        if (e.target.value) next.kidBirthday = e.target.value;
+                        else delete next.kidBirthday;
+                        updateRules(next);
+                      }}
+                      aria-label="Kid's birthday"
+                    />
+                    <div className="muted small">
+                      {kidBirthdayFromImmich
+                        ? `From Immich: ${kidBirthdayFromImmich.name || 'Unnamed'} · ${kidBirthdayFromImmich.birthDate}`
+                        : 'No birthday on the selected Immich people; enter it here.'}
+                    </div>
+                    <div className="muted small">
+                      Under 1 year: one spread per month, anchored on the birthday day (e.g. born 3 Dec → 3 Jan, 3 Feb, …). From 1 to 6 years: every 3 months. After 6: usual clustering.
+                    </div>
                   </>
                 ) : null}
                 {hasChapters ? (

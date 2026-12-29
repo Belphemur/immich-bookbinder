@@ -100,6 +100,8 @@ export const SelectionRules = z.object({
   dayGrouping: DayGrouping.default('day'),
   /** Days per bucket for dayGrouping = 'custom' (default 7). */
   dayGroupingDays: z.number().int().min(2).max(3650).default(7),
+  /** Kid book mode (chapters = 'kid'): the kid's birthday, YYYY-MM-DD. */
+  kidBirthday: z.iso.date().optional(),
   /** Draw an offline map of the chapter's photo locations on each chapter title page (M7). */
   chapterMaps: z.boolean().default(false),
 });
