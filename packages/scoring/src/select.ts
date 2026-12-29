@@ -44,6 +44,7 @@ export function buildSelection(inputs: readonly SelectionInput[], opts: Selectio
   const chapterOf = chapterIndex(chapters);
   const target = Math.max(1, opts.targetPhotos ?? targetPhotosForRules(rules, chapters.length));
   const featured = new Set(rules.featuredPersonIds);
+  const excludedPeople = new Set(rules.excludedPersonIds);
   const medianVar = median(inputs.filter((i) => i.metrics).map((i) => i.metrics!.laplacianVar));
 
   const scored = inputs.map((input) => {
@@ -55,7 +56,20 @@ export function buildSelection(inputs: readonly SelectionInput[], opts: Selectio
     );
     const blurry = input.metrics ? isBlurry(input.metrics.laplacianVar, medianVar) : false;
     const uncaptioned = rules.captionedOnly && !input.asset.description?.trim();
-    return { input, scores, blurry, uncaptioned };
+    const excludedBy = [
+      ...new Set(
+        input.asset.people
+          .filter((p) => excludedPeople.has(p.id))
+          .map((p) => p.name || 'Unnamed'),
+      ),
+    ];
+    if (
+      excludedBy.length === 0 &&
+      (input.faces ?? []).some((f) => f.personId !== undefined && excludedPeople.has(f.personId))
+    ) {
+      excludedBy.push('an excluded person');
+    }
+    return { input, scores, blurry, uncaptioned, excludedBy };
   });
   const byId = new Map(scored.map((s) => [s.input.asset.id, s]));
 
@@ -72,7 +86,11 @@ export function buildSelection(inputs: readonly SelectionInput[], opts: Selectio
       const A = byId.get(a)!;
       const B = byId.get(b)!;
       const key = (s: typeof A): number =>
-        (forcedIn.has(s.input.asset.id) ? 8 : 0) + (forcedOut.has(s.input.asset.id) ? -8 : 0) + (rules.includeFavoritesAlways && s.input.asset.isFavorite ? 4 : 0) + (s.blurry ? -2 : 0);
+        (forcedIn.has(s.input.asset.id) ? 8 : 0) +
+        (forcedOut.has(s.input.asset.id) ? -8 : 0) +
+        (rules.includeFavoritesAlways && s.input.asset.isFavorite ? 4 : 0) +
+        (s.blurry ? -2 : 0) +
+        (s.excludedBy.length > 0 ? -3 : 0);
       return key(B) - key(A) || B.scores.composite - A.scores.composite || a.localeCompare(b);
     });
     ordered.forEach((id, rank) => clusterOf.set(id, { id: clusterId, rank, size: ordered.length, winner: ordered[0]! }));
@@ -91,7 +109,7 @@ export function buildSelection(inputs: readonly SelectionInput[], opts: Selectio
         : undefined,
       isFavorite: s.input.asset.isFavorite,
       personIds: s.input.asset.people.map((p) => p.id),
-      eligible: (c?.rank ?? 0) === 0 && !(rules.skipBlurry && s.blurry) && !s.uncaptioned,
+      eligible: (c?.rank ?? 0) === 0 && !(rules.skipBlurry && s.blurry) && !s.uncaptioned && s.excludedBy.length === 0,
     };
   });
   const picked = pickPhotos(items, {
@@ -110,7 +128,7 @@ export function buildSelection(inputs: readonly SelectionInput[], opts: Selectio
     const decision = picked.decisions.get(id);
     const userIn = forcedIn.has(id);
     const userOut = forcedOut.has(id);
-    const eligible = (c?.rank ?? 0) === 0 && !(rules.skipBlurry && s.blurry) && !s.uncaptioned;
+    const eligible = (c?.rank ?? 0) === 0 && !(rules.skipBlurry && s.blurry) && !s.uncaptioned && s.excludedBy.length === 0;
     const autoIn = userIn || userOut ? eligible && s.scores.composite >= picked.cut : (decision?.picked ?? false);
 
     const reasons: Reason[] = [];
@@ -123,6 +141,9 @@ export function buildSelection(inputs: readonly SelectionInput[], opts: Selectio
       reasons.push({ kind: 'best-of-burst', text: `Best of ${c.size} taken within moments of each other.` });
     }
     if (s.uncaptioned) reasons.push({ kind: 'no-caption', text: 'No caption in Immich; only captioned photos are picked.' });
+    if (s.excludedBy.length > 0) {
+      reasons.push({ kind: 'excluded-person', text: `Shows ${s.excludedBy.join(', ')}, excluded for this book.` });
+    }
     if (s.blurry) reasons.push({ kind: 'blurry', text: `Blurry (sharpness ${fmt(s.scores.sharpness)}${rules.skipBlurry ? '); skipped' : ''}.` });
     if (decision && !userIn && !userOut) for (const r of decision.reasons) if (!reasons.some((x) => x.kind === r.kind)) reasons.push(r);
 

@@ -57,6 +57,7 @@ const REASON_ICONS: Record<Reason['kind'], IconName> = {
   'below-cut': 'minus',
   'no-analysis': 'alert',
   'no-caption': 'minus',
+  'excluded-person': 'x',
   ai: 'sparkles',
 };
 
@@ -134,6 +135,7 @@ function Thumb({ c, asset, selected, onSelect }: { c: Candidate; asset: BookAsse
       type="button"
       className={`rthumb${selected ? ' rthumb--on' : ''}${picked ? '' : ' rthumb--out'}`}
       onClick={onSelect}
+      data-review-thumb="true"
       aria-pressed={selected}
       aria-label={`${asset?.fileName ?? c.assetId}, score ${score10(c.scores.composite)}, ${picked ? 'in' : 'out'}`}
       title={asset?.fileName}
@@ -240,6 +242,7 @@ function Detail({
   onDecide,
   onSwap,
   onRevertAi,
+  showImage = true,
 }: {
   c: Candidate;
   asset: BookAsset | undefined;
@@ -252,6 +255,8 @@ function Detail({
   onSwap: (winnerId: string) => void;
   /** Undo the AI provider's burst pick (M7); present when the candidate carries one. */
   onRevertAi?: (() => void) | undefined;
+  /** False inside the fullscreen modal, where the large stage already shows the photo. */
+  showImage?: boolean;
 }) {
   const picked = isPicked(c);
   const user = c.decision === 'user-in' || c.decision === 'user-out';
@@ -260,7 +265,7 @@ function Detail({
   const place = [asset?.city, asset?.country].filter(Boolean).join(', ');
   return (
     <div className="rdetail stack">
-      <img className="rdetail__img" src={thumbnailUrl(c.assetId, 'preview')} alt={asset?.fileName ?? ''} />
+      {showImage ? <img className="rdetail__img" src={thumbnailUrl(c.assetId, 'preview')} alt={asset?.fileName ?? ''} /> : null}
       <div className="row row--between" style={{ alignItems: 'flex-start' }}>
         <div className="stack" style={{ gap: 2, minWidth: 0 }}>
           <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{asset?.fileName ?? c.assetId}</div>
@@ -394,6 +399,8 @@ export function ReviewPage() {
   const [personFilter, setPersonFilter] = useState<string | undefined>(undefined);
   const [chapterFilter, setChapterFilter] = useState<string | undefined>(undefined);
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
+  const [modalOpen, setModalOpen] = useState(false);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const [rules, setRules] = useState<SelectionRules | undefined>(undefined);
   const savedRules = book.data?.rules;
   const autoStarted = useRef(false);
@@ -525,6 +532,76 @@ export function ReviewPage() {
 
   const selected = selectedId ? byId.get(selectedId) : undefined;
   const cluster = useMemo(() => (selected?.clusterId ? candidates.filter((c) => c.clusterId === selected.clusterId).sort((a, b) => a.clusterRank - b.clusterRank) : []), [candidates, selected]);
+  const flatVisible = useMemo(() => groups.flatMap(([, list]) => list), [groups]);
+
+  const moveSelection = (delta: number) => {
+    if (flatVisible.length === 0) return;
+    const idx = selectedId ? flatVisible.findIndex((c) => c.assetId === selectedId) : -1;
+    const next =
+      idx < 0
+        ? delta >= 0
+          ? 0
+          : flatVisible.length - 1
+        : (idx + delta + flatVisible.length) % flatVisible.length;
+    setSelectedId(flatVisible[next]!.assetId);
+  };
+
+  const toggleInclude = (c: Candidate) => {
+    // A manual decision toggles back to the automatic ("normal") selection on the next press.
+    const decision = c.decision === 'user-in' || c.decision === 'user-out' ? 'auto' : isPicked(c) ? 'user-out' : 'user-in';
+    decide.mutate([{ assetId: c.assetId, decision }]);
+  };
+
+  useEffect(() => {
+    if (modalOpen) dialogRef.current?.focus();
+  }, [modalOpen]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      const thumb = target?.closest('[data-review-thumb]');
+      const otherControl = target?.closest('button, a[href], [role="button"]');
+      if (!modalOpen && otherControl && !thumb && (e.key === ' ' || e.key === 'Enter')) return;
+      const current = selectedId ? byId.get(selectedId) : undefined;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        moveSelection(1);
+        return;
+      }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        moveSelection(-1);
+        return;
+      }
+      if (e.key === 'Enter' && !modalOpen) {
+        e.preventDefault();
+        if (current) setModalOpen(true);
+        else if (flatVisible.length > 0) {
+          setSelectedId(flatVisible[0]!.assetId);
+          setModalOpen(true);
+        }
+        return;
+      }
+      if (e.key === ' ' || e.key === 'Spacebar') {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (!current) {
+          if (flatVisible.length > 0) setSelectedId(flatVisible[0]!.assetId);
+          return;
+        }
+        toggleInclude(current);
+        return;
+      }
+      if (e.key === 'Escape' && modalOpen) {
+        e.preventDefault();
+        setModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   if (book.isPending) {
     return (
@@ -753,14 +830,15 @@ export function ReviewPage() {
                 <div className="stack" style={{ gap: 8 }}>
                   <div className="row row--between">
                     <div className="label">People</div>
-                    <span className="muted small">star = featured</span>
+                    <span className="muted small">star = featured · ✕ = excluded</span>
                   </div>
                   <div className="rpeople">
                     {peopleStats.slice(0, 12).map((p) => {
                       const on = personFilter === p.id;
                       const starred = rules.featuredPersonIds.includes(p.id);
+                      const excluded = rules.excludedPersonIds.includes(p.id);
                       return (
-                        <div key={p.id} className={`rperson${on ? ' rperson--on' : ''}`}>
+                        <div key={p.id} className={`rperson${on ? ' rperson--on' : ''}${excluded ? ' rperson--excluded' : ''}`}>
                           <button type="button" className="rperson__pick" aria-pressed={on} onClick={() => setPersonFilter(on ? undefined : p.id)} title={`Show only photos with ${p.name}`}>
                             <img src={personThumb(p.id)} alt="" loading="lazy" />
                             <span className="rperson__name">{p.name}</span>
@@ -774,9 +852,31 @@ export function ReviewPage() {
                             aria-pressed={starred}
                             aria-label={starred ? `Stop featuring ${p.name}` : `Feature ${p.name}`}
                             title={starred ? 'Featured: always in the book and scored higher' : 'Feature this person'}
-                            onClick={() => updateRules({ ...rules, featuredPersonIds: starred ? rules.featuredPersonIds.filter((id) => id !== p.id) : [...rules.featuredPersonIds, p.id] })}
+                            onClick={() =>
+                              updateRules({
+                                ...rules,
+                                featuredPersonIds: starred ? rules.featuredPersonIds.filter((id) => id !== p.id) : [...rules.featuredPersonIds, p.id],
+                                ...(starred ? {} : { excludedPersonIds: rules.excludedPersonIds.filter((id) => id !== p.id) }),
+                              })
+                            }
                           >
                             <Icon name="star" size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className={`rperson__exclude${excluded ? ' rperson__exclude--on' : ''}`}
+                            aria-pressed={excluded}
+                            aria-label={excluded ? `Stop excluding ${p.name}` : `Exclude ${p.name}`}
+                            title={excluded ? 'Excluded: their photos stay out of the automatic picks' : 'Exclude this person from the automatic picks'}
+                            onClick={() =>
+                              updateRules({
+                                ...rules,
+                                excludedPersonIds: excluded ? rules.excludedPersonIds.filter((id) => id !== p.id) : [...rules.excludedPersonIds, p.id],
+                                ...(excluded ? {} : { featuredPersonIds: rules.featuredPersonIds.filter((id) => id !== p.id) }),
+                              })
+                            }
+                          >
+                            <Icon name="x" size={14} />
                           </button>
                         </div>
                       );
@@ -792,6 +892,9 @@ export function ReviewPage() {
         </aside>
 
         <section className="review__main">
+          <div className="muted small">
+            Keyboard: <span className="mono">←/→</span> move · <span className="mono">Space</span> include or back to automatic · <span className="mono">Enter</span> fullscreen
+          </div>
           {!immichReady && settings.isSuccess ? (
             <Note tone="amber">
               <Link to="/settings">Connect Immich in Settings</Link> before selecting photos.
@@ -976,6 +1079,57 @@ export function ReviewPage() {
           )}
         </aside>
       </div>
+
+      {modalOpen && selected ? (
+        <div
+          className="rlightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Photo ${assetMap.get(selected.assetId)?.fileName ?? selected.assetId}`}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setModalOpen(false);
+          }}
+        >
+          <div className="rlightbox__panel" ref={dialogRef} tabIndex={-1}>
+            <div className="rlightbox__stage">
+              <button type="button" className="rlightbox__nav rlightbox__nav--prev" aria-label="Previous photo" onClick={() => moveSelection(-1)}>
+                <Icon name="chevronLeft" size={24} />
+              </button>
+              <img src={thumbnailUrl(selected.assetId, 'preview')} alt={assetMap.get(selected.assetId)?.fileName ?? ''} />
+              <button type="button" className="rlightbox__nav rlightbox__nav--next" aria-label="Next photo" onClick={() => moveSelection(1)}>
+                <Icon name="chevronRight" size={24} />
+              </button>
+              <div className="rlightbox__hint muted small">
+                <span className="mono">←/→</span> move · <span className="mono">Space</span> include / back to automatic · <span className="mono">Esc</span> close
+              </div>
+            </div>
+            <div className="rlightbox__side">
+              <div className="row row--between" style={{ alignItems: 'center', marginBottom: 8 }}>
+                <div className="label">Photo details</div>
+                <Button variant="ghost" size="sm" icon="x" onClick={() => setModalOpen(false)} aria-label="Close fullscreen" title="Close (Esc)" />
+              </div>
+              <Detail
+                c={selected}
+                asset={assetMap.get(selected.assetId)}
+                chapter={selected.chapterId ? chapterById.get(selected.chapterId) : undefined}
+                cluster={cluster}
+                assets={assetMap}
+                busy={decide.isPending}
+                showImage={false}
+                onSelect={(id) => setSelectedId(id)}
+                onDecide={(decision) => decide.mutate([{ assetId: selected.assetId, decision }])}
+                onSwap={(winnerId) =>
+                  decide.mutate([
+                    { assetId: selected.assetId, decision: 'user-in' },
+                    { assetId: winnerId, decision: 'user-out' },
+                  ])
+                }
+                onRevertAi={selected.reasons.some((r) => r.kind === 'ai') ? () => revertAi.mutate(selected.assetId) : undefined}
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }

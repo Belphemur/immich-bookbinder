@@ -54,6 +54,8 @@ Now choose **New book**. To order from Lulu or share outside your home, the app 
 | [Ordering from Lulu](docs/lulu-setup.md) | [Design decisions](docs/design.md) |
 | [AI features and privacy](docs/ai.md) | [Security policy](SECURITY.md) |
 
+Fork-specific changes are listed in [FORK.md](FORK.md).
+
 ## Credits and licence
 
 This is a fork of [kcb064/immich-bookbinder](https://github.com/kcb064/immich-bookbinder), which built the app; the fork adds the CEWE formats. The idea was proven by [ch1bo/immich-book](https://github.com/ch1bo/immich-book) ([why this is a separate project](docs/development.md#why-not-build-on-immich-book)).

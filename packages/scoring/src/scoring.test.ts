@@ -349,6 +349,33 @@ describe('buildSelection', () => {
     expect(off.candidates.some((c) => c.reasons.some((x) => x.kind === 'no-caption'))).toBe(false);
   });
 
+  it('keeps excluded people out of automatic picks while letting a manual keep override', () => {
+    const withPeople = inputs.map((i) => ({
+      ...i,
+      asset: {
+        ...i.asset,
+        people:
+          i.asset.id === 'p0'
+            ? [{ id: 'kid', name: 'Kid' }]
+            : i.asset.id === 'p1'
+              ? [{ id: 'grandma', name: 'Grandma' }]
+              : [],
+      },
+    }));
+    const open = { ...rules, collapseNearDuplicates: false, skipBlurry: false, excludedPersonIds: ['grandma'] };
+    const r = buildSelection(withPeople, { rules: open, targetPhotos: 10 });
+    const byId = new Map(r.candidates.map((c) => [c.assetId, c]));
+    expect(byId.get('p1')!.decision).toBe('auto-out');
+    expect(byId.get('p1')!.reasons.some((x) => x.kind === 'excluded-person' && x.text.includes('Grandma'))).toBe(true);
+    expect(byId.get('p0')!.decision).toBe('auto-in');
+
+    const kept = buildSelection(
+      withPeople.map((i) => (i.asset.id === 'p1' ? { ...i, decision: 'user-in' as const } : i)),
+      { rules: open, targetPhotos: 10 },
+    );
+    expect(kept.candidates.find((c) => c.assetId === 'p1')!.decision).toBe('user-in');
+  });
+
   it('keeps user decisions and lets a user-in alternate win its burst', () => {
     const withUser = inputs.map((i) => (i.asset.id === 'burst-3' ? { ...i, decision: 'user-in' as const } : i.asset.id === 'p9' ? { ...i, decision: 'user-out' as const } : i));
     const r = buildSelection(withUser, { rules, targetPhotos: 6 });

@@ -83,6 +83,8 @@ export const SelectionRules = z.object({
   sources: z.array(SelectionSource).min(1),
   /** People who must appear at least once and get a scoring boost. */
   featuredPersonIds: z.array(Id).default([]),
+  /** People whose photos are kept out of the automatic picks (the user can still keep one by hand). */
+  excludedPersonIds: z.array(Id).default([]),
   includeFavoritesAlways: z.boolean().default(true),
   collapseNearDuplicates: z.boolean().default(true),
   skipBlurry: z.boolean().default(true),
@@ -315,6 +317,8 @@ export const ReasonKind = z.enum([
   'no-analysis',
   /** No Immich description while `captionedOnly` is on. */
   'no-caption',
+  /** Shows someone on the book's excluded people list. */
+  'excluded-person',
   /** Claude picked (or was overruled on) the best frame of a burst (M7). */
   'ai',
 ]);

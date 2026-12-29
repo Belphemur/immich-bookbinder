@@ -461,3 +461,130 @@
   background: var(--surface-3);
   color: var(--text);
 }
+
+/* Fullscreen photo modal (keyboard review: Enter opens, arrows move, Space toggles inclusion). */
+.rlightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(6, 8, 12, 0.84);
+  backdrop-filter: blur(4px);
+}
+.rlightbox__panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  width: min(96vw, 1400px);
+  height: min(92vh, 900px);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+  outline: none;
+}
+.rlightbox__stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  background: #08090c;
+}
+.rlightbox__stage img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.rlightbox__side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  overflow: auto;
+  background: var(--bg-sidebar);
+  border-left: 1px solid var(--border);
+}
+.rlightbox__hint {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(10, 12, 16, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.rlightbox__nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(10, 12, 16, 0.68);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.rlightbox__nav:hover {
+  background: rgba(10, 12, 16, 0.92);
+}
+.rlightbox__nav:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.rlightbox__nav--prev {
+  left: 12px;
+}
+.rlightbox__nav--next {
+  right: 12px;
+}
+@media (max-width: 900px) {
+  .rlightbox {
+    padding: 12px;
+  }
+  .rlightbox__panel {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) minmax(190px, 40vh);
+    width: 100%;
+    height: 94vh;
+  }
+  .rlightbox__side {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+}
+
+.rperson--excluded .rperson__pick {
+  opacity: 0.55;
+}
+.rperson__exclude {
+  display: inline-flex;
+  border: 0;
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 6px;
+}
+.rperson__exclude:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.rperson__exclude--on {
+  color: var(--red);
+}
