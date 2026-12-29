@@ -1,5 +1,6 @@
 name: Release image
 
+# Can also be run by hand from the Actions tab (workflow_dispatch), e.g. on a fork.
 # Pushes ghcr.io/<owner>/immich-bookbinder (the repository running it) on every commit to main
 # ("latest" plus a short-sha tag) and on version tags (semver tags). Pull with
 #   docker pull ghcr.io/<owner>/immich-bookbinder:latest
@@ -7,6 +8,7 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,14 +18,14 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  IMAGE: ghcr.io/${{ github.repository }}
-
 jobs:
   build-push:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Image name (lowercase)
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
 
       - name: Image tags and labels
         id: meta
