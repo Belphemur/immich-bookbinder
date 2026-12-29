@@ -60,6 +60,9 @@ take the effort setting and runs at its default), a two-minute timeout and two r
 the answer is parsed leniently. Images are sent as base64 JPEG thumbnails either way. Errors are
 reported on the job (401 = bad key, 429 = rate limited, 529 = overloaded); a Claude request that is
 refused for an unsupported structured-output field is retried as prompt JSON automatically.
+Failures log sanitized diagnostics (protocol, model, endpoint, HTTP status, request id, finish/stop
+reason, message field names and truncated content/reasoning/body previews) and the job error says
+when a model returned an empty answer; API keys, headers, prompts and image data are never logged.
 
 For development without a key, `apps/server/src/test/fake-claude.ts` answers `POST /v1/messages`
 deterministically; point the server at it with `AI_BASE_URL=http://127.0.0.1:2490` and use any key

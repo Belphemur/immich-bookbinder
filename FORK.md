@@ -27,6 +27,7 @@ Upstream was built around landscape/square templates, Anthropic Claude only, day
   - OpenCode Go works through either `https://opencode.ai/inference/go/anthropic` or `https://opencode.ai/inference/go/openai/v1`.
 - Claude models keep the official Anthropic SDK structured-output path (`output_config.format` + low effort where supported); non-Claude and OpenAI-compatible endpoints use prompt JSON with lenient parsing. A Claude request rejected for unsupported structured-output fields falls back to prompt JSON automatically.
 - Settings schema/views and `docs/ai.md` updated; tests cover both protocols in `apps/server/src/ai/ai.test.ts`.
+- **AI failure diagnostics**: `AiError` carries sanitized details (protocol, model, endpoint, HTTP status, request id, finish/stop reason, message field names, truncated body/content/reasoning previews) and the job error log writes them under `ai`. Empty provider answers now produce a message like `The model returned an empty answer (finish_reason: length; message fields: role, content, reasoning_content; reasoning: …)` instead of a blank `unexpected` message. Never includes API keys, headers, prompts or image data.
 
 ### 3. Configurable chapter grouping
 - Chapter mode **By day / period** gained `dayGrouping`: `day`, `week` (7 days), `days30` (30-day baby months), `month` (calendar month) or `custom` (`dayGroupingDays`).
@@ -75,7 +76,7 @@ pnpm test
 pnpm -r build
 ```
 
-Last run: 321 tests passed (9 skipped), lint/typecheck/build clean.
+Last run: 322 tests passed (9 skipped), lint/typecheck/build clean.
 
 ## Upstream sync
 
