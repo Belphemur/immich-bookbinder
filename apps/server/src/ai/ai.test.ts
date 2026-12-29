@@ -1,10 +1,10 @@
-import { AiJob, Book, SelectionView, type Candidate } from '@bookbinder/shared';
+import { AiJob, Book, ForewordAnswer, SelectionView, type Candidate } from '@bookbinder/shared';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, loginCookie, type TestApp } from '../test/helpers.js';
 import { startFakeClaude, type FakeClaude } from '../test/fake-claude.js';
 import { startFakeImmich, type FakeImmich } from '../test/fake-immich.js';
-import { parseLooseJson } from './client.js';
+import { AiClient, AiError, parseLooseJson } from './client.js';
 import { burstUnchanged, mergeSlotTexts, swapWinner } from './service.js';
 
 describe('ai helpers', () => {
@@ -12,6 +12,34 @@ describe('ai helpers', () => {
     expect(parseLooseJson('```json\n{"a":1}\n```')).toEqual({ a: 1 });
     expect(parseLooseJson('Sure: {"a": [1,2]} done')).toEqual({ a: [1, 2] });
     expect(parseLooseJson('nope')).toBeUndefined();
+  });
+
+  it('attaches sanitized diagnostics for an empty provider answer', async () => {
+    const fake = await startFakeClaude();
+    try {
+      fake.emptyNext.count = 1;
+      const client = new AiClient({ apiKey: 'sk-test', model: 'minimax-m3', protocol: 'openai', baseUrl: `${fake.url}/v1` });
+      const error = await client
+        .ask({ system: 'Answer with JSON.', text: 'Say hello.', schema: ForewordAnswer, maxTokens: 32 })
+        .then(() => undefined, (err: unknown) => err);
+      expect(error).toBeInstanceOf(AiError);
+      const aiError = error as AiError;
+      expect(aiError.message).toContain('The model returned an empty answer');
+      expect(aiError.message).toContain('finish_reason: length');
+      expect(aiError.message).toContain('message fields: role, content, reasoning_content');
+      expect(aiError.details).toMatchObject({
+        protocol: 'openai',
+        model: 'minimax-m3',
+        status: 200,
+        finishReason: 'length',
+        messageKeys: ['role', 'content', 'reasoning_content'],
+      });
+      expect(aiError.details.endpoint).toContain('/v1/chat/completions');
+      expect(aiError.details.reasoningPreview).toContain('Thinking about the burst');
+      expect(JSON.stringify(aiError.details)).not.toContain('sk-test');
+    } finally {
+      await fake.close();
+    }
   });
 
   it('merges written texts only where the user has not typed', () => {

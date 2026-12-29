@@ -226,7 +226,11 @@ export class AiService {
       log.info({ ...result, ...usage }, 'ai job finished');
     } catch (err) {
       const message = err instanceof AiError ? err.message : err instanceof Error ? err.message : String(err);
-      log.error({ err }, 'ai job failed');
+      const aiError =
+        err instanceof AiError
+          ? { status: err.status, ...err.details }
+          : { errorType: err instanceof Error ? err.name : typeof err };
+      log.error({ err, ai: { jobId: id, model: row.model, ...aiError } }, 'ai job failed');
       this.update(id, { status: 'error', error: message, usage: JSON.stringify(usage), finishedAt: new Date().toISOString() });
     }
   }

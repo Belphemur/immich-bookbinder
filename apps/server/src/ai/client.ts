@@ -38,14 +38,82 @@ export interface AiClientOptions {
   timeoutMs?: number;
 }
 
+/**
+ * Sanitized diagnostics attached to an AiError (and written to the server log by the AI service).
+ * Never contains the API key, request headers, prompts or image data.
+ */
+export interface AiErrorDetails {
+  protocol?: AiProtocol | undefined;
+  model?: string | undefined;
+  /** Provider URL without credentials or query string. */
+  endpoint?: string | undefined;
+  status?: number | undefined;
+  requestId?: string | undefined;
+  errorType?: string | undefined;
+  /** Anthropic stop_reason or OpenAI finish_reason. */
+  stopReason?: string | undefined;
+  finishReason?: string | undefined;
+  /** Field names of the provider message (e.g. content, reasoning_content, tool_calls). */
+  messageKeys?: string[] | undefined;
+  contentType?: string | undefined;
+  /** Sanitized/truncated provider response body or parsed error object. */
+  bodyPreview?: string | undefined;
+  /** Sanitized/truncated model content field. */
+  contentPreview?: string | undefined;
+  /** Sanitized/truncated reasoning/thinking field when the provider returns one. */
+  reasoningPreview?: string | undefined;
+}
+
 export class AiError extends Error {
   constructor(
     message: string,
     public readonly status?: number,
+    public readonly details: AiErrorDetails = {},
   ) {
     super(message);
     this.name = 'AiError';
   }
+}
+
+const PREVIEW_CHARS = 1200;
+
+function preview(value: unknown, max = PREVIEW_CHARS): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  let text: string;
+  if (typeof value === 'string') text = value;
+  else if (typeof value === 'object') {
+    try {
+      text = JSON.stringify(value);
+    } catch {
+      text = String(value);
+    }
+  } else text = String(value);
+  return text.length > max ? `${text.slice(0, max)}… (${text.length} chars)` : text;
+}
+
+/** URL for logs: scheme + host + path only (no username/password, no query). */
+function safeEndpoint(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return url.replace(/\/\/[^/@]*@/, '//');
+  }
+}
+
+function requestIdFrom(headers: Headers | Record<string, string | string[] | undefined> | undefined): string | undefined {
+  if (!headers) return undefined;
+  if (typeof (headers as Headers).get === 'function') {
+    const h = headers as Headers;
+    return h.get('x-request-id') ?? h.get('request-id') ?? h.get('openai-request-id') ?? h.get('anthropic-request-id') ?? h.get('cf-ray') ?? undefined;
+  }
+  const rec = headers as Record<string, string | string[] | undefined>;
+  const get = (name: string): string | undefined => {
+    const key = Object.keys(rec).find((k) => k.toLowerCase() === name);
+    const v = key ? rec[key] : undefined;
+    return Array.isArray(v) ? v[0] : v;
+  };
+  return get('x-request-id') ?? get('request-id') ?? get('openai-request-id') ?? get('anthropic-request-id') ?? get('cf-ray') ?? undefined;
 }
 
 /** Human sentence for an error (SDK classes first, then plain provider errors). */
@@ -114,6 +182,7 @@ export class AiClient {
   private readonly headers: Record<string, string>;
   private readonly timeoutMs: number;
   private readonly client: Anthropic;
+  private readonly endpoint: string;
   readonly model: string;
 
   constructor(opts: AiClientOptions) {
@@ -123,6 +192,9 @@ export class AiClient {
     this.baseUrl = opts.baseUrl;
     this.headers = withOpenCodeSession(opts.baseUrl, opts.headers);
     this.timeoutMs = opts.timeoutMs ?? 120_000;
+    const openAiBase = (opts.baseUrl ?? 'https://api.openai.com/v1').replace(/\/+$/, '');
+    const openAiUrl = /\/chat\/completions$/.test(openAiBase) ? openAiBase : `${openAiBase}/chat/completions`;
+    this.endpoint = this.protocol === 'openai' ? safeEndpoint(openAiUrl) : safeEndpoint(opts.baseUrl ?? 'https://api.anthropic.com');
     this.client = new Anthropic({
       apiKey: opts.apiKey,
       ...(opts.baseUrl ? { baseURL: opts.baseUrl } : {}),
@@ -130,6 +202,49 @@ export class AiClient {
       timeout: this.timeoutMs,
       maxRetries: 2,
     });
+  }
+
+  private error(message: string, status?: number, extra: Partial<AiErrorDetails> = {}): AiError {
+    return new AiError(message, status, {
+      protocol: this.protocol,
+      model: this.model,
+      endpoint: this.endpoint,
+      ...(status !== undefined ? { status } : {}),
+      ...extra,
+    });
+  }
+
+  private anthropicError(err: unknown): AiError {
+    const status = err instanceof Anthropic.APIError ? err.status : undefined;
+    const e = err as { requestID?: string | null; error?: unknown; name?: string; headers?: Headers } | null;
+    const requestId = e?.requestID ?? requestIdFrom(e?.headers);
+    const extra: Partial<AiErrorDetails> = {
+      ...(requestId ? { requestId } : {}),
+      ...(e?.name ? { errorType: e.name } : {}),
+      ...(err instanceof Anthropic.APIError && (err as { error?: unknown }).error !== undefined
+        ? { bodyPreview: preview((err as { error?: unknown }).error) }
+        : err instanceof Error
+          ? { bodyPreview: preview(err.message) }
+          : {}),
+    };
+    return this.error(describeAiError(err), status, extra);
+  }
+
+  /** Parse a text answer leniently against the schema, or throw with a useful provider-response message. */
+  private parseText<T>(text: string, schema: z.ZodType<T>, extra: Partial<AiErrorDetails>): T {
+    const result = schema.safeParse(parseLooseJson(text));
+    if (result.success) return result.data;
+    const trimmed = text.trim();
+    const label = extra.finishReason ?? extra.stopReason;
+    const where =
+      label !== undefined ? ` (${extra.finishReason !== undefined ? 'finish_reason' : 'stop_reason'}: ${label})` : '';
+    const fields =
+      extra.messageKeys && extra.messageKeys.length > 0 ? `; message fields: ${extra.messageKeys.join(', ')}` : '';
+    const reasoning = extra.reasoningPreview ? `; reasoning: ${extra.reasoningPreview.slice(0, 200)}` : '';
+    const message = trimmed
+      ? `The model answered something unexpected${where}: ${trimmed.slice(0, 200)}`
+      : `The model returned an empty answer${where}${fields}${reasoning}.`;
+    throw this.error(message, extra.status, { ...extra, contentPreview: preview(text) ?? '' });
   }
 
   async ask<T>(opts: AiAskOptions<T>): Promise<{ data: T; usage: AiCallUsage }> {
@@ -158,18 +273,29 @@ export class AiClient {
       });
     } catch (err) {
       if (isStructuredRejection(err)) return this.askAnthropicPlain(opts);
-      throw new AiError(describeAiError(err), err instanceof Anthropic.APIError ? err.status : undefined);
+      throw this.anthropicError(err);
     }
     if (message.stop_reason === 'refusal') {
-      throw new AiError(`The model declined the request${message.stop_details?.explanation ? `: ${message.stop_details.explanation}` : ''}`);
+      throw this.error(
+        `The model declined the request${message.stop_details?.explanation ? `: ${message.stop_details.explanation}` : ''}`,
+        undefined,
+        {
+          stopReason: 'refusal',
+          messageKeys: message.content.map((b) => b.type),
+          contentPreview: preview(message.content.map((b) => ('text' in b ? b.text : b.type)).join('\n')),
+        },
+      );
     }
     const parsed = message.parsed_output as T | null | undefined;
     if (parsed === null || parsed === undefined) {
       // No structured answer (an older model, or the fake): parse the text ourselves.
       const text = message.content.find((b: Anthropic.ContentBlock): b is Anthropic.TextBlock => b.type === 'text')?.text ?? '';
-      const result = opts.schema.safeParse(parseLooseJson(text));
-      if (!result.success) throw new AiError(`The model answered something unexpected: ${text.slice(0, 200)}`);
-      return { data: result.data, usage: { inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens } };
+      const data = this.parseText(text, opts.schema, {
+        stopReason: message.stop_reason ?? undefined,
+        messageKeys: message.content.map((b) => b.type),
+        contentPreview: preview(text),
+      });
+      return { data, usage: { inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens } };
     }
     return { data: parsed, usage: { inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens } };
   }
@@ -191,15 +317,26 @@ export class AiClient {
         messages: [{ role: 'user', content }],
       });
     } catch (err) {
-      throw new AiError(describeAiError(err), err instanceof Anthropic.APIError ? err.status : undefined);
+      throw this.anthropicError(err);
     }
     if (message.stop_reason === 'refusal') {
-      throw new AiError(`The model declined the request${message.stop_details?.explanation ? `: ${message.stop_details.explanation}` : ''}`);
+      throw this.error(
+        `The model declined the request${message.stop_details?.explanation ? `: ${message.stop_details.explanation}` : ''}`,
+        undefined,
+        {
+          stopReason: 'refusal',
+          messageKeys: message.content.map((b) => b.type),
+          contentPreview: preview(message.content.map((b) => ('text' in b ? b.text : b.type)).join('\n')),
+        },
+      );
     }
     const text = message.content.find((b: Anthropic.ContentBlock): b is Anthropic.TextBlock => b.type === 'text')?.text ?? '';
-    const result = opts.schema.safeParse(parseLooseJson(text));
-    if (!result.success) throw new AiError(`The model answered something unexpected: ${text.slice(0, 200)}`);
-    return { data: result.data, usage: { inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens } };
+    const data = this.parseText(text, opts.schema, {
+      stopReason: message.stop_reason ?? undefined,
+      messageKeys: message.content.map((b) => b.type),
+      contentPreview: preview(text),
+    });
+    return { data, usage: { inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens } };
   }
 
   /** OpenAI-compatible chat completions (OpenAI, OpenCode Go, local servers, ...). */
@@ -235,34 +372,52 @@ export class AiClient {
         signal: controller.signal,
       });
     } catch (err) {
-      throw new AiError(`Could not reach the AI provider: ${err instanceof Error ? err.message : String(err)}`);
+      throw this.error(`Could not reach the AI provider: ${err instanceof Error ? err.message : String(err)}`, undefined, {
+        errorType: err instanceof Error ? err.name : undefined,
+        bodyPreview: preview(err instanceof Error ? err.message : String(err)),
+      });
     } finally {
       clearTimeout(timer);
     }
     const raw = await res.text();
+    const requestId = requestIdFrom(res.headers);
+    const contentType = res.headers.get('content-type') ?? undefined;
+    const common: Partial<AiErrorDetails> = {
+      ...(requestId ? { requestId } : {}),
+      ...(contentType ? { contentType } : {}),
+      bodyPreview: preview(raw),
+    };
     if (!res.ok) {
       let message = raw;
       try {
-        const parsed = JSON.parse(raw) as { error?: { message?: string } | string; message?: string };
+        const parsed = JSON.parse(raw) as { error?: { message?: string; type?: string } | string; message?: string };
         if (typeof parsed.error === 'string') message = parsed.error;
         else if (parsed.error?.message) message = parsed.error.message;
         else if (parsed.message) message = parsed.message;
+        if (typeof parsed.error === 'object' && parsed.error?.type) common.errorType = parsed.error.type;
       } catch {
         /* keep raw body */
       }
-      throw new AiError(`The AI provider answered ${res.status}: ${message.slice(0, 500)}`, res.status);
+      throw this.error(`The AI provider answered ${res.status}: ${message.slice(0, 500)}`, res.status, common);
     }
     let json: unknown;
     try {
       json = JSON.parse(raw);
     } catch {
-      throw new AiError(`The AI provider returned invalid JSON: ${raw.slice(0, 120)}`);
+      throw this.error(`The AI provider returned invalid JSON (status ${res.status}): ${raw.slice(0, 200)}`, res.status, common);
     }
     const obj = json as {
-      choices?: Array<{ message?: { content?: unknown } }>;
+      choices?: Array<{ finish_reason?: string | null; message?: Record<string, unknown> & { content?: unknown } }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number; input_tokens?: number; output_tokens?: number };
     };
-    const rawContent = obj.choices?.[0]?.message?.content;
+    const choice = obj.choices?.[0];
+    const message = choice?.message;
+    const finishReason = choice?.finish_reason ?? undefined;
+    const messageKeys = message ? Object.keys(message) : [];
+    const reasoningRaw =
+      message?.reasoning_content ?? message?.reasoning ?? message?.reasoningContent ?? message?.thinking;
+    const reasoningPreview = preview(reasoningRaw, 800);
+    const rawContent = message?.content;
     const answer = Array.isArray(rawContent)
       ? rawContent
           .map((part) => {
@@ -274,11 +429,29 @@ export class AiClient {
           })
           .join('')
       : rawContent;
-    if (typeof answer !== 'string') throw new AiError('The AI provider returned no text answer.');
-    const result = opts.schema.safeParse(parseLooseJson(answer));
-    if (!result.success) throw new AiError(`The model answered something unexpected: ${answer.slice(0, 200)}`);
+    const extra: Partial<AiErrorDetails> = {
+      ...common,
+      ...(finishReason ? { finishReason } : {}),
+      ...(messageKeys.length > 0 ? { messageKeys } : {}),
+      ...(reasoningPreview ? { reasoningPreview } : {}),
+    };
+    if (typeof answer !== 'string') {
+      const fields = messageKeys.length > 0 ? `; message fields: ${messageKeys.join(', ')}` : '';
+      const reason = reasoningPreview ? `; reasoning: ${reasoningPreview.slice(0, 200)}` : '';
+      throw this.error(
+        `The AI provider returned no text answer${finishReason ? ` (finish_reason: ${finishReason})` : ''}${fields}${reason}.`,
+        res.status,
+        { ...extra, contentPreview: preview(rawContent) },
+      );
+    }
+    const data = this.parseText(answer, opts.schema, {
+      ...extra,
+      status: res.status,
+      contentPreview: preview(answer),
+      bodyPreview: preview(raw),
+    });
     return {
-      data: result.data,
+      data,
       usage: {
         inputTokens: Number(obj.usage?.prompt_tokens ?? obj.usage?.input_tokens ?? 0) || 0,
         outputTokens: Number(obj.usage?.completion_tokens ?? obj.usage?.output_tokens ?? 0) || 0,

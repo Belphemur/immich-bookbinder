@@ -29,6 +29,8 @@ export interface FakeClaude {
   requests: FakeClaudeRequest[];
   /** Answer the next N requests with this HTTP status (e.g. 429, 529). */
   failNext: { status: number; count: number };
+  /** Answer the next N requests with an empty content field (reasoning models sometimes do). */
+  emptyNext: { count: number };
   close(): Promise<void>;
 }
 
@@ -76,6 +78,7 @@ export async function startFakeClaude(opts: { port?: number; host?: string } = {
   const app = Fastify({ logger: false, bodyLimit: 50 * 1024 * 1024 });
   const requests: FakeClaudeRequest[] = [];
   const failNext = { status: 0, count: 0 };
+  const emptyNext = { count: 0 };
 
   app.post<{ Body: MessagesBody }>('/v1/messages', async (req, reply) => {
     // SDK 1.x (API version 2026-10-21) sends the key as `Authorization: Bearer`; the API takes either header.
@@ -115,6 +118,8 @@ export async function startFakeClaude(opts: { port?: number; host?: string } = {
     requests.push({ model: body.model, text, imageBytes, task, protocol: 'anthropic', headers: Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, String(v)])) });
     const answer = answerFor(task, text);
     const out = typeof answer === 'string' ? answer : JSON.stringify(answer);
+    const empty = emptyNext.count > 0;
+    if (empty) emptyNext.count--;
     const system = typeof body.system === 'string' ? body.system : (body.system ?? []).map((s) => s.text).join('\n');
     const inputTokens = tokensOf(system) + tokensOf(text) + imageBytes.length * 1200;
     return {
@@ -122,8 +127,8 @@ export async function startFakeClaude(opts: { port?: number; host?: string } = {
       type: 'message',
       role: 'assistant',
       model: body.model,
-      content: [{ type: 'text', text: out }],
-      stop_reason: 'end_turn',
+      content: [{ type: 'text', text: empty ? '' : out }],
+      stop_reason: empty ? 'max_tokens' : 'end_turn',
       stop_sequence: null,
       usage: { input_tokens: inputTokens, output_tokens: tokensOf(out), cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
     };
@@ -169,12 +174,20 @@ export async function startFakeClaude(opts: { port?: number; host?: string } = {
       });
       const answer = answerFor(task, text);
       const out = typeof answer === 'string' ? answer : JSON.stringify(answer);
+      const empty = emptyNext.count > 0;
+      if (empty) emptyNext.count--;
       const inputTokens = texts.reduce((n, t) => n + tokensOf(t), 0) + imageBytes.length * 1200;
       return {
         id: `chatcmpl_${requests.length}`,
         object: 'chat.completion',
         model: body.model,
-        choices: [{ index: 0, message: { role: 'assistant', content: out }, finish_reason: 'stop' }],
+        choices: [
+          {
+            index: 0,
+            message: { role: 'assistant', content: empty ? '' : out, ...(empty ? { reasoning_content: 'Thinking about the burst without answering.' } : {}) },
+            finish_reason: empty ? 'length' : 'stop',
+          },
+        ],
         usage: { prompt_tokens: inputTokens, completion_tokens: tokensOf(out), total_tokens: inputTokens + tokensOf(out) },
       };
   };
@@ -185,7 +198,7 @@ export async function startFakeClaude(opts: { port?: number; host?: string } = {
   await app.listen({ port: opts.port ?? 0, host });
   const address = app.server.address();
   const port = typeof address === 'object' && address ? address.port : (opts.port ?? 0);
-  return { url: `http://${host}:${port}`, requests, failNext, close: () => app.close() };
+  return { url: `http://${host}:${port}`, requests, failNext, emptyNext, close: () => app.close() };
 }
 
 // CLI: --port 2490
