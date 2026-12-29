@@ -67,12 +67,12 @@ export function AiCard({ book, disabled }: { book: Book; disabled: boolean }) {
       </div>
       {!ready && settings.isSuccess ? (
         <div className="muted small">
-          Optional captions, chapter titles and short chapter text, burst picks and a foreword, written by your AI provider with your own API key. Only small thumbnails, dates and places
-          are sent. <Link to="/settings">Turn it on in Settings.</Link>
+          Optional captions, chapter titles and short chapter text, burst picks and a foreword, written by your AI provider with your own API key. Only small thumbnails, dates, places and
+          tagged people names are sent. <Link to="/settings">Turn it on in Settings.</Link>
         </div>
       ) : (
         <div className="muted small">
-          Writes only where you typed nothing; every job lists its tokens and estimated cost. Only thumbnails, dates and places leave this server. Captions go on pages
+          Writes only where you typed nothing; every job lists its tokens and estimated cost. Only thumbnails, dates, places and tagged people names leave this server. Captions go on pages
           whose layout has a caption line (matted photo, hero with strip, contact sheet); chapter titles on every opener.
         </div>
       )}

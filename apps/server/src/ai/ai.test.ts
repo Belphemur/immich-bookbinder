@@ -188,6 +188,9 @@ describe('Claude features against the fakes', () => {
     expect(claude.requests.length).toBeGreaterThan(0);
     for (const r of claude.requests) for (const bytes of r.imageBytes) expect(bytes).toBeLessThan(60_000);
     expect(claude.requests.some((r) => r.imageBytes.length > 0)).toBe(true);
+    const captionRequest = claude.requests.find((r) => r.task === 'captions');
+    expect(captionRequest?.text).toMatch(/people: (Kevin|Sam)/);
+    expect(captionRequest?.text).toMatch(/Chapter .*people:/);
 
     const after = await book();
     const mine = after.pages.find((p) => p.id === captioned!.id)!;
@@ -258,6 +261,7 @@ describe('Claude features against the fakes', () => {
     expect(done!.result!.text).toContain('Portugal 2026');
     expect(claude.requests[0]!.imageBytes).toEqual([]);
     expect(claude.requests[0]!.text).toContain('Photographs:');
+    expect(claude.requests[0]!.text).toMatch(/People: .*(Kevin|Sam)/);
     const b = await book();
     const title = b.pages.find((p) => p.templateId === 'title-page')!;
     expect(title.slots.find((s) => s.slotId === 'foreword')?.text).toBe(done!.result!.text);

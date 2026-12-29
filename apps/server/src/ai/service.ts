@@ -60,11 +60,11 @@ const THUMBS_PER_PAGE = 3;
 /** Bursts with fewer frames than this are left to the scoring engine. */
 export const MIN_BURST_FRAMES = 3;
 
-const CAPTION_SYSTEM = `You write captions for a printed photo book. For every page listed you get up to three of its photos (small thumbnails), the capture date and the place. Write one short caption per page: a natural sentence of at most 90 characters, present tense, no hashtags, no emoji, no quotation marks, no camera talk, nothing about image quality. Name places and moments, not people's appearance. If chapters are listed, for each propose an evocative title of at most five words (a place name is fine) and a short chapter introduction of two or three sentences, at most 360 characters, present or past tense, no hashtags, no emoji, no quotation marks, no camera talk, nothing about image quality; use only the chapter title, dates, places and photograph count given, and do not invent facts. Put the title in "title" and the introduction in "text".`;
+const CAPTION_SYSTEM = `You write captions for a printed photo book. For every page listed you get up to three of its photos (small thumbnails), the capture date, the place and the names of the people shown (when Immich knows them). Write one short caption per page: a natural sentence of at most 90 characters, present tense, no hashtags, no emoji, no quotation marks, no camera talk, nothing about image quality. Name places and moments; you may use the people names provided, but never guess names or describe people's appearance. If chapters are listed, for each propose an evocative title of at most five words (a place name is fine) and a short chapter introduction of two or three sentences, at most 360 characters, present or past tense, no hashtags, no emoji, no quotation marks, no camera talk, nothing about image quality; use only the chapter title, dates, places, people names and photograph count given, and do not invent facts. Put the title in "title" and the introduction in "text".`;
 
 const BURST_SYSTEM = `You judge which frame of a burst of near-identical photos belongs in a printed photo book. Prefer open eyes, natural expressions, sharp subjects, good timing and a clean composition. Answer with the 0-based index of the best frame in the order given and one short reason.`;
 
-const FOREWORD_SYSTEM = `You write the short foreword of a printed photo book: one warm paragraph of 60 to 120 words in the first person plural, present or past tense, no headings, no lists, no emoji, no quotation marks. Use only the facts given (title, dates, places, number of photographs); never invent names or events.`;
+const FOREWORD_SYSTEM = `You write the short foreword of a printed photo book: one warm paragraph of 60 to 120 words in the first person plural, present or past tense, no headings, no lists, no emoji, no quotation marks. Use only the facts given (title, dates, places, people names, number of photographs); never invent names or events.`;
 
 export function toAiJob(row: AiJobRow): AiJob {
   return {
@@ -270,13 +270,26 @@ export class AiService {
           .map((s) => (s.content?.assetId ? assets.get(s.content.assetId) : undefined))
           .filter((a): a is BookAsset => a !== undefined);
         const first = photos[0];
-        lines.push(`Page ${page.index}: ${photos.length} photo${photos.length === 1 ? '' : 's'}${first ? `, taken ${formatTakenDate(first.takenAt) || 'on an unknown date'}${placeLabel(first) ? ` in ${placeLabel(first)}` : ''}` : ''}${photos.some((a) => a.description) ? `; the photographer wrote: "${photos.map((a) => a.description).filter(Boolean).join(' / ')}"` : ''}`);
+        const people = [...new Set(photos.flatMap((a) => a.people.map((p) => p.name.trim())).filter(Boolean))];
+        lines.push(`Page ${page.index}: ${photos.length} photo${photos.length === 1 ? '' : 's'}${first ? `, taken ${formatTakenDate(first.takenAt) || 'on an unknown date'}${placeLabel(first) ? ` in ${placeLabel(first)}` : ''}` : ''}${people.length > 0 ? `; people: ${people.join(', ')}` : ''}${photos.some((a) => a.description) ? `; the photographer wrote: "${photos.map((a) => a.description).filter(Boolean).join(' / ')}"` : ''}`);
         for (const [k, a] of photos.slice(0, THUMBS_PER_PAGE).entries()) imgs.push({ jpeg: await images.aiThumbnail(a.id), label: `Page ${page.index}, photo ${k + 1}` });
       }
       if (i === 0) {
         for (const c of chapters) {
-          const count = book.pages.filter((p) => p.chapterId === c.id).reduce((n, p) => n + p.slots.filter((s) => s.assetId).length, 0);
-          lines.push(`Chapter ${c.id}: currently "${c.title}"${c.subtitle ? ` (${c.subtitle})` : ''}, ${count} photographs`);
+          const chapterPages = book.pages.filter((p) => p.chapterId === c.id);
+          const count = chapterPages.reduce((n, p) => n + p.slots.filter((s) => s.assetId).length, 0);
+          const chapterPeople = [
+            ...new Set(
+              chapterPages
+                .flatMap((p) => p.slots)
+                .map((s) => (s.assetId ? assets.get(s.assetId) : undefined))
+                .flatMap((a) => a?.people.map((p) => p.name.trim()) ?? [])
+                .filter(Boolean),
+            ),
+          ];
+          lines.push(
+            `Chapter ${c.id}: currently "${c.title}"${c.subtitle ? ` (${c.subtitle})` : ''}, ${count} photographs${chapterPeople.length > 0 ? `, people: ${chapterPeople.join(', ')}` : ''}`,
+          );
         }
       }
       if (lines.length === 0) break;
@@ -339,7 +352,11 @@ export class AiService {
       const imgs: AiImage[] = [];
       for (const [k, m] of members.entries()) {
         const a = assets.get(m.assetId);
-        imgs.push({ jpeg: await images.aiThumbnail(m.assetId), label: `Frame ${k + 1}${a?.takenAt ? ` (${a.takenAt.slice(11, 19)})` : ''}` });
+        const people = a ? [...new Set(a.people.map((p) => p.name.trim()).filter(Boolean))] : [];
+        imgs.push({
+          jpeg: await images.aiThumbnail(m.assetId),
+          label: `Frame ${k + 1}${a?.takenAt ? ` (${a.takenAt.slice(11, 19)})` : ''}${people.length > 0 ? ` — ${people.join(', ')}` : ''}`,
+        });
       }
       const { data, usage } = await ai.ask({ system: BURST_SYSTEM, text: `${members.length} frames of one burst, in capture order. Which frame is best?`, images: imgs, schema: BurstAnswer, maxTokens: 2048 });
       ctx.account(usage);
@@ -397,7 +414,8 @@ export class AiService {
     const lo = inBook.map((a) => a.takenAt).filter(Boolean).sort()[0];
     const hi = inBook.map((a) => a.takenAt).filter(Boolean).sort().at(-1);
     const places = [...new Set(inBook.map((a) => placeLabel(a)).filter(Boolean))].slice(0, 12);
-    const lines = [`Title: ${book.title}`, ...(book.subtitle ? [`Subtitle: ${book.subtitle}`] : []), `Dates: ${formatIsoRange(lo, hi) || 'unknown'}`, `Photographs: ${placed.size}`, `Places: ${places.join(', ') || 'unknown'}`, ...(book.chapters.length > 0 ? [`Chapters: ${book.chapters.map((c) => c.title).join(', ')}`] : [])];
+    const people = [...new Set(inBook.flatMap((a) => a.people.map((p) => p.name.trim())).filter(Boolean))].slice(0, 30);
+    const lines = [`Title: ${book.title}`, ...(book.subtitle ? [`Subtitle: ${book.subtitle}`] : []), `Dates: ${formatIsoRange(lo, hi) || 'unknown'}`, `Photographs: ${placed.size}`, `Places: ${places.join(', ') || 'unknown'}`, ...(people.length > 0 ? [`People: ${people.join(', ')}`] : []), ...(book.chapters.length > 0 ? [`Chapters: ${book.chapters.map((c) => c.title).join(', ')}`] : [])];
     ctx.progress(0, 1);
     const { data, usage } = await ai.ask({ system: FOREWORD_SYSTEM, text: lines.join('\n'), schema: ForewordAnswer, maxTokens: 4096 });
     ctx.account(usage);

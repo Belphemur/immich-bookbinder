@@ -112,7 +112,7 @@ export function AiSection() {
           <p className="section__desc">
             Optional: an AI model writes captions and chapter titles, picks the best frame of a burst and drafts a foreword. Works with Anthropic
             Claude models and any Anthropic- or OpenAI-compatible endpoint (e.g. OpenCode Go, OpenAI, a local server) using your own key. Nothing runs
-            until you ask for it on a book page; only small thumbnails, dates and place names are sent, never originals. Every job shows its tokens and
+            until you ask for it on a book page; only small thumbnails, dates, place names and tagged people names are sent, never originals. Every job shows its tokens and
             estimated cost.{' '}
             <a href={AI_DOC} target="_blank" rel="noreferrer">
               What is sent and when <Icon name="external" size={12} />

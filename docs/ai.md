@@ -14,9 +14,9 @@ each feature is a button on the book page that starts one job.
 
 | Job | Sent to the API | Never sent |
 |---|---|---|
-| Captions, chapter titles & chapter texts | Up to three **thumbnails** per page (Immich `thumbnail` size, re-encoded to at most 320 px on the long edge, JPEG q72), the page number, the capture date, the place name (city, country) from Immich's reverse geocoding, any Immich description on those photos, the book title, and the chapter titles/subtitles/photo counts | Originals, previews, file names, people's names, GPS coordinates |
-| Best of burst | The same thumbnails for every frame of a burst of three or more, with the capture time of day | As above |
-| Foreword | Text only: title, subtitle, date range, number of photographs, up to twelve place names, chapter titles | Any image |
+| Captions, chapter titles & chapter texts | Up to three **thumbnails** per page (Immich `thumbnail` size, re-encoded to at most 320 px on the long edge, JPEG q72), the page number, the capture date, the place name (city, country) from Immich's reverse geocoding, the **names of the people Immich tagged** on those photos, any Immich description on those photos, the book title, and the chapter titles/subtitles/photo counts/people names | Originals, previews, file names, GPS coordinates |
+| Best of burst | The same thumbnails for every frame of a burst of three or more, with the capture time of day and the names of the people tagged on each frame | As above |
+| Foreword | Text only: title, subtitle, date range, number of photographs, up to twelve place names, up to thirty people names, chapter titles | Any image |
 | Test key | One tiny text request | Anything about your library |
 
 The thumbnail path is `ImageStore.aiThumbnail` in `apps/server/src/render/images.ts`; it is the
