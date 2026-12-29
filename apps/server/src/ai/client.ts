@@ -76,6 +76,14 @@ export class AiError extends Error {
 }
 
 const PREVIEW_CHARS = 1200;
+/** Never auto-retry an output-limited request beyond this many output tokens. */
+const MAX_OUTPUT_TOKENS = 16_384;
+
+/** Next max_tokens after an empty/truncated answer with finish_reason/stop_reason length; one retry only. */
+function retryMaxTokens(current: number): number | undefined {
+  if (current >= MAX_OUTPUT_TOKENS) return undefined;
+  return Math.min(MAX_OUTPUT_TOKENS, Math.max(current * 4, 4096));
+}
 
 function preview(value: unknown, max = PREVIEW_CHARS): string | undefined {
   if (value === undefined || value === null) return undefined;
@@ -301,7 +309,8 @@ export class AiClient {
   }
 
   /** Anthropic Messages API without structured outputs: ask for JSON in the prompt and parse the text. */
-  private async askAnthropicPlain<T>(opts: AiAskOptions<T>): Promise<{ data: T; usage: AiCallUsage }> {
+  private async askAnthropicPlain<T>(opts: AiAskOptions<T>, retry = false): Promise<{ data: T; usage: AiCallUsage }> {
+    const maxTokens = opts.maxTokens ?? 4096;
     const content: Anthropic.ContentBlockParam[] = [];
     for (const [i, img] of (opts.images ?? []).entries()) {
       content.push({ type: 'text', text: img.label ?? `Image ${i + 1}` });
@@ -312,7 +321,7 @@ export class AiClient {
     try {
       message = await this.client.messages.create({
         model: this.model,
-        max_tokens: opts.maxTokens ?? 4096,
+        max_tokens: maxTokens,
         system: opts.system,
         messages: [{ role: 'user', content }],
       });
@@ -331,16 +340,28 @@ export class AiClient {
       );
     }
     const text = message.content.find((b: Anthropic.ContentBlock): b is Anthropic.TextBlock => b.type === 'text')?.text ?? '';
-    const data = this.parseText(text, opts.schema, {
-      stopReason: message.stop_reason ?? undefined,
-      messageKeys: message.content.map((b) => b.type),
-      contentPreview: preview(text),
-    });
-    return { data, usage: { inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens } };
+    const usage = { inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens };
+    const result = opts.schema.safeParse(parseLooseJson(text));
+    if (result.success) return { data: result.data, usage };
+    // Reasoning/thinking models can exhaust max_tokens before writing the answer; retry once with more room.
+    if (!retry && message.stop_reason === 'max_tokens') {
+      const next = retryMaxTokens(maxTokens);
+      if (next !== undefined) return this.askAnthropicPlain({ ...opts, maxTokens: next }, true);
+    }
+    return {
+      data: this.parseText(text, opts.schema, {
+        status: 200,
+        stopReason: message.stop_reason ?? undefined,
+        messageKeys: message.content.map((b) => b.type),
+        contentPreview: preview(text),
+      }),
+      usage,
+    };
   }
 
   /** OpenAI-compatible chat completions (OpenAI, OpenCode Go, local servers, ...). */
-  private async askOpenAi<T>(opts: AiAskOptions<T>): Promise<{ data: T; usage: AiCallUsage }> {
+  private async askOpenAi<T>(opts: AiAskOptions<T>, retry = false): Promise<{ data: T; usage: AiCallUsage }> {
+    const maxTokens = opts.maxTokens ?? 4096;
     const base = (this.baseUrl ?? 'https://api.openai.com/v1').replace(/\/+$/, '');
     const url = /\/chat\/completions$/.test(base) ? base : `${base}/chat/completions`;
     const content: Array<Record<string, unknown>> = [];
@@ -351,7 +372,7 @@ export class AiClient {
     content.push({ type: 'text', text: opts.text + jsonInstruction(opts.schema) });
     const body = JSON.stringify({
       model: this.model,
-      max_tokens: opts.maxTokens ?? 4096,
+      max_tokens: maxTokens,
       messages: [
         { role: 'system', content: opts.system },
         { role: 'user', content },
@@ -435,7 +456,29 @@ export class AiClient {
       ...(messageKeys.length > 0 ? { messageKeys } : {}),
       ...(reasoningPreview ? { reasoningPreview } : {}),
     };
-    if (typeof answer !== 'string') {
+    const usage = {
+      inputTokens: Number(obj.usage?.prompt_tokens ?? obj.usage?.input_tokens ?? 0) || 0,
+      outputTokens: Number(obj.usage?.completion_tokens ?? obj.usage?.output_tokens ?? 0) || 0,
+    };
+    const parseAnswer = (text: string | undefined): T | undefined => {
+      if (typeof text !== 'string') return undefined;
+      const parsed = opts.schema.safeParse(parseLooseJson(text));
+      return parsed.success ? parsed.data : undefined;
+    };
+    const answerText = typeof answer === 'string' ? answer : undefined;
+    const fromContent = parseAnswer(answerText);
+    if (fromContent !== undefined) return { data: fromContent, usage };
+    // Some reasoning models return their JSON inside reasoning_content with an empty content field.
+    const reasoningText = typeof reasoningRaw === 'string' ? reasoningRaw : undefined;
+    const fromReasoning = answerText !== undefined && answerText.trim() === '' ? parseAnswer(reasoningText) : undefined;
+    if (fromReasoning !== undefined) return { data: fromReasoning, usage };
+    // A reasoning model can spend the whole token budget thinking (finish_reason length) and leave
+    // content empty or truncated; retry once with a larger budget before reporting the failure.
+    if (!retry && finishReason === 'length') {
+      const next = retryMaxTokens(maxTokens);
+      if (next !== undefined) return this.askOpenAi({ ...opts, maxTokens: next }, true);
+    }
+    if (answerText === undefined) {
       const fields = messageKeys.length > 0 ? `; message fields: ${messageKeys.join(', ')}` : '';
       const reason = reasoningPreview ? `; reasoning: ${reasoningPreview.slice(0, 200)}` : '';
       throw this.error(
@@ -444,19 +487,13 @@ export class AiClient {
         { ...extra, contentPreview: preview(rawContent) },
       );
     }
-    const data = this.parseText(answer, opts.schema, {
+    const data = this.parseText(answerText, opts.schema, {
       ...extra,
       status: res.status,
-      contentPreview: preview(answer),
+      contentPreview: preview(answerText),
       bodyPreview: preview(raw),
     });
-    return {
-      data,
-      usage: {
-        inputTokens: Number(obj.usage?.prompt_tokens ?? obj.usage?.input_tokens ?? 0) || 0,
-        outputTokens: Number(obj.usage?.completion_tokens ?? obj.usage?.output_tokens ?? 0) || 0,
-      },
-    };
+    return { data, usage };
   }
 }
 

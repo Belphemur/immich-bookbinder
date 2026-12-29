@@ -60,6 +60,12 @@ take the effort setting and runs at its default), a two-minute timeout and two r
 the answer is parsed leniently. Images are sent as base64 JPEG thumbnails either way. Errors are
 reported on the job (401 = bad key, 429 = rate limited, 529 = overloaded); a Claude request that is
 refused for an unsupported structured-output field is retried as prompt JSON automatically.
+Reasoning models spend output tokens on `reasoning_content` before the JSON; jobs request generous
+budgets (captions 8192, bursts 2048, foreword 4096, test 1024) and if a response still ends with
+`finish_reason: length` / `stop_reason: max_tokens` and no usable content, the client retries once
+with a larger budget (up to 16384). A valid JSON answer in `reasoning_content` with empty `content`
+is accepted as a fallback.
+
 Failures log sanitized diagnostics (protocol, model, endpoint, HTTP status, request id, finish/stop
 reason, message field names and truncated content/reasoning/body previews) and the job error says
 when a model returned an empty answer; API keys, headers, prompts and image data are never logged.

@@ -166,7 +166,7 @@ export class AiService {
     if (!ai.apiKey) return { ok: false, model: ai.model, error: 'No API key is saved.' };
     const client = this.clientFor(ai);
     try {
-      const r = await client.ask({ system: 'Answer with the JSON requested.', text: 'Say hello in one word as {"foreword": "..."}.', schema: ForewordAnswer, maxTokens: 64 });
+      const r = await client.ask({ system: 'Answer with the JSON requested.', text: 'Say hello in one word as {"foreword": "..."}.', schema: ForewordAnswer, maxTokens: 1024 });
       return { ok: true, model: ai.model, usage: { inputTokens: r.usage.inputTokens, outputTokens: r.usage.outputTokens, requests: 1, costUsd: estimateAiCost(ai.model, r.usage.inputTokens, r.usage.outputTokens) } };
     } catch (err) {
       return { ok: false, model: ai.model, error: err instanceof Error ? err.message : String(err) };
@@ -275,7 +275,8 @@ export class AiService {
         }
       }
       if (lines.length === 0) break;
-      const { data, usage } = await ai.ask({ system: CAPTION_SYSTEM, text: `Book: ${book.title}\n${lines.join('\n')}`, images: imgs, schema: CaptionAnswer, maxTokens: 2048 });
+      // Reasoning models spend output tokens on reasoning_content before writing the JSON; leave room.
+      const { data, usage } = await ai.ask({ system: CAPTION_SYSTEM, text: `Book: ${book.title}\n${lines.join('\n')}`, images: imgs, schema: CaptionAnswer, maxTokens: 8192 });
       ctx.account(usage);
       // Only what Claude wrote in this batch goes onto the book (by page id and slot id); the
       // snapshot itself is never written back, so edits the user makes while the job runs survive.
@@ -327,7 +328,7 @@ export class AiService {
         const a = assets.get(m.assetId);
         imgs.push({ jpeg: await images.aiThumbnail(m.assetId), label: `Frame ${k + 1}${a?.takenAt ? ` (${a.takenAt.slice(11, 19)})` : ''}` });
       }
-      const { data, usage } = await ai.ask({ system: BURST_SYSTEM, text: `${members.length} frames of one burst, in capture order. Which frame is best?`, images: imgs, schema: BurstAnswer, maxTokens: 256 });
+      const { data, usage } = await ai.ask({ system: BURST_SYSTEM, text: `${members.length} frames of one burst, in capture order. Which frame is best?`, images: imgs, schema: BurstAnswer, maxTokens: 2048 });
       ctx.account(usage);
       const winner = members[0]!;
       const chosen = members[Math.min(members.length - 1, Math.max(0, data.best))]!;
@@ -385,7 +386,7 @@ export class AiService {
     const places = [...new Set(inBook.map((a) => placeLabel(a)).filter(Boolean))].slice(0, 12);
     const lines = [`Title: ${book.title}`, ...(book.subtitle ? [`Subtitle: ${book.subtitle}`] : []), `Dates: ${formatIsoRange(lo, hi) || 'unknown'}`, `Photographs: ${placed.size}`, `Places: ${places.join(', ') || 'unknown'}`, ...(book.chapters.length > 0 ? [`Chapters: ${book.chapters.map((c) => c.title).join(', ')}`] : [])];
     ctx.progress(0, 1);
-    const { data, usage } = await ai.ask({ system: FOREWORD_SYSTEM, text: lines.join('\n'), schema: ForewordAnswer, maxTokens: 1024 });
+    const { data, usage } = await ai.ask({ system: FOREWORD_SYSTEM, text: lines.join('\n'), schema: ForewordAnswer, maxTokens: 4096 });
     ctx.account(usage);
     const text = data.foreword.trim();
     const latest = this.deps.books.get(book.id);

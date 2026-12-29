@@ -14,10 +14,25 @@ describe('ai helpers', () => {
     expect(parseLooseJson('nope')).toBeUndefined();
   });
 
-  it('attaches sanitized diagnostics for an empty provider answer', async () => {
+  it('retries once with a larger token budget when a reasoning model returns empty content', async () => {
     const fake = await startFakeClaude();
     try {
       fake.emptyNext.count = 1;
+      const client = new AiClient({ apiKey: 'sk-test', model: 'minimax-m3', protocol: 'openai', baseUrl: `${fake.url}/v1` });
+      const result = await client.ask({ system: 'Answer with JSON.', text: 'Say hello.', schema: ForewordAnswer, maxTokens: 256 });
+      expect(result.data.foreword.length).toBeGreaterThan(0);
+      expect(fake.requests).toHaveLength(2);
+      expect(fake.requests.every((r) => r.protocol === 'openai')).toBe(true);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it('attaches sanitized diagnostics for an empty provider answer', async () => {
+    const fake = await startFakeClaude();
+    try {
+      // Two empty responses: the first triggers the larger-budget retry, the second gives up.
+      fake.emptyNext.count = 2;
       const client = new AiClient({ apiKey: 'sk-test', model: 'minimax-m3', protocol: 'openai', baseUrl: `${fake.url}/v1` });
       const error = await client
         .ask({ system: 'Answer with JSON.', text: 'Say hello.', schema: ForewordAnswer, maxTokens: 32 })
